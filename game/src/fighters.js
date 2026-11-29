@@ -1,12 +1,13 @@
 // fighters.js — one Fighter: its state machine, physics and move execution.
-// States: idle, walk, jump, block, jab, kick, special, hit, blockstun, ko, win.
+// States: idle, walk, jump, block, jab, kick, special, super, hit, blockstun, ko, win.
 // The fighter knows its own frame counters; combat.js decides when a hit lands.
+// It also tracks its combo chain (hits landed in a row) for the HUD.
 
-import { GROUND_Y, STAGE_LEFT, STAGE_RIGHT, GRAVITY, MOVES, METER, clamp } from './config.js';
+import { GROUND_Y, STAGE_LEFT, STAGE_RIGHT, GRAVITY, JUMP_VEL, METER, moveFor, clamp } from './config.js';
 
 export class Fighter {
   constructor(def, side, x) {
-    this.def = def;            // FIGHTERS.sate or FIGHTERS.bakso
+    this.def = def;            // FIGHTERS.sate | FIGHTERS.bakso | FIGHTERS.esteh
     this.side = side;          // 'p1' | 'p2'
     this.x = x;                // centre x on the stage
     this.y = GROUND_Y;         // feet y
@@ -15,7 +16,7 @@ export class Fighter {
     this.facing = side === 'p1' ? 1 : -1; // p1 looks right, p2 looks left
     this.state = 'idle';
     this.stateFrame = 0;       // frames spent in the current state
-    this.move = null;          // 'jab' | 'kick' | 'special' while attacking
+    this.move = null;          // 'jab' | 'kick' | 'special' | 'super' while attacking
     this.moveHitDone = false;  // an attack lands at most once
     this.hp = 100;
     this.ghostHp = 100;    // the white damage-ghost bar chases hp in main.js
@@ -25,17 +26,42 @@ export class Fighter {
     this.walkCycle = 0;        // leg-swing phase for the walk pose
     this.cpu = false;          // attract-mode AI drives this fighter
     this.lastInputAt = 0;      // ms of the last human key for this side
+    this.combo = 0;            // chained hits landed in a row (reset on whiff/timeout)
+    this.comboTimer = 0;       // frames left to keep the chain alive
+    this.stunFrames = 0;       // hit/block stun length of the hit just taken
+    this.superUsed = false;    // the LV2 super fires once per round
+    this.slippery = false;     // round 3 rain: the floor slides
+    this.cpuCd = 0;            // AI reaction cooldown, frames
   }
 
   get w() { return this.def.width; }
   get h() { return this.def.height; }
-  get busy() { return ['jab', 'kick', 'special', 'hit', 'blockstun', 'ko'].includes(this.state); }
+  get busy() { return ['jab', 'kick', 'special', 'super', 'hit', 'blockstun', 'ko'].includes(this.state); }
+
+  // This fighter's own move numbers (its overrides win over the base table).
+  moveData(name) { return moveFor(this.def, name); }
+
+  // True while the fighter is still winding up an attack — the window a
+  // counter-hit punishes (combat.js checks this on the defender).
+  inStartup() {
+    if (!['jab', 'kick', 'special', 'super'].includes(this.state)) return false;
+    return this.stateFrame < this.moveData(this.state).startup;
+  }
+
+  // True while an attack is in its recovery frames — the window the CPU
+  // punishes with a whiff punish (main.js checks this on the foe).
+  inRecovery() {
+    if (!['jab', 'kick', 'special', 'super'].includes(this.state)) return false;
+    const m = this.moveData(this.state);
+    return this.stateFrame >= m.startup + m.active;
+  }
 
   reset(x) {
     this.x = x; this.y = GROUND_Y; this.vx = 0; this.vy = 0;
     this.facing = this.side === 'p1' ? 1 : -1;
     this.state = 'idle'; this.stateFrame = 0; this.move = null;
     this.hp = 100; this.ghostHp = 100; this.meter = 0; this.onGround = true;
+    this.combo = 0; this.comboTimer = 0; this.superUsed = false;
   }
 
   fullReset(x) { this.reset(x); this.roundsWon = 0; }
@@ -50,20 +76,31 @@ export class Fighter {
   // Attack box while a move is in its active frames, else null.
   attackBox() {
     if (!this.move) return null;
-    const m = MOVES[this.move];
+    const m = this.moveData(this.move);
     const start = m.startup, end = m.startup + m.active;
     if (this.stateFrame < start || this.stateFrame >= end) return null;
-    if (this.move === 'special') return null; // the projectile carries the hit
+    if (this.move === 'special' || this.move === 'super') return null; // the projectile carries the hit
     const reach = m.range;
     const x0 = this.facing === 1 ? this.x + this.w / 2 - 6 : this.x - this.w / 2 - reach + 6;
     const yTop = this.y - (this.move === 'kick' ? 62 : 96);
     return { x: x0, y: yTop, w: reach, h: m.height };
   }
 
+  // Pressing the special key at a full two-stage meter fires the LV2 super
+  // instead (once per round); at one bar it fires the LV1 special.
   startMove(name) {
     if (this.busy || !this.onGround) return false;
-    if (name === 'special' && this.meter < METER.specialCost) return false;
-    if (name === 'special') this.meter -= METER.specialCost;
+    if (name === 'special') {
+      if (this.meter >= METER.superCost && !this.superUsed) {
+        name = 'super';
+        this.meter -= METER.superCost;
+        this.superUsed = true;
+      } else if (this.meter >= METER.specialCost) {
+        this.meter -= METER.specialCost;
+      } else {
+        return false;
+      }
+    }
     this.move = name;
     this.state = name;
     this.stateFrame = 0;
@@ -75,16 +112,18 @@ export class Fighter {
   takeHit(dmg, kb, stun, blocked, opts = {}) {
     if (this.state === 'ko') return;
     if (blocked) {
-      this.hp = Math.max(0, this.hp - 1); // chip damage only
+      this.hp = Math.max(0, this.hp - (opts.chip ?? 1)); // chip damage only
       this.meter = Math.min(METER.max, this.meter + METER.onBlock);
       this.state = 'blockstun';
       this.stateFrame = 0;
+      this.stunFrames = 10;
       this.vx = this.facing * -kb * 0.4;
     } else {
       this.hp = Math.max(0, this.hp - dmg);
       this.meter = Math.min(METER.max, this.meter + METER.onHitTaken);
       this.state = 'hit';
       this.stateFrame = 0;
+      this.stunFrames = stun;
       this.vx = this.facing * -kb;
       if (this.hp <= 0) this.state = 'ko';
     }
@@ -97,21 +136,24 @@ export class Fighter {
   update(inp, foe) {
     this.stateFrame++;
     this.facing = foe.x >= this.x ? 1 : -1;
+    if (this.comboTimer > 0) { this.comboTimer--; if (this.comboTimer === 0) this.combo = 0; }
+    if (this.cpuCd > 0) this.cpuCd--;
 
     switch (this.state) {
       case 'ko':
-        this.vx *= 0.8;
+        this.vx *= this.slippery ? 0.97 : 0.8;
         break;
       case 'hit':
-        if (this.stateFrame >= 15) { this.state = 'idle'; this.stateFrame = 0; }
+        if (this.stateFrame >= this.stunFrames) { this.state = 'idle'; this.stateFrame = 0; }
         break;
       case 'blockstun':
-        if (this.stateFrame >= 10) { this.state = 'idle'; this.stateFrame = 0; }
+        if (this.stateFrame >= this.stunFrames) { this.state = 'idle'; this.stateFrame = 0; }
         break;
       case 'jab':
       case 'kick':
-      case 'special': {
-        const m = MOVES[this.move];
+      case 'special':
+      case 'super': {
+        const m = this.moveData(this.move);
         const total = m.startup + m.active + m.recovery;
         if (this.stateFrame >= total) {
           this.state = 'idle'; this.stateFrame = 0; this.move = null;
@@ -134,10 +176,11 @@ export class Fighter {
           this.walkCycle += 0.35;
         } else {
           this.state = 'idle';
-          this.vx = 0;
+          // Round-3 rain: the wet floor keeps the fighter sliding a little.
+          this.vx *= this.slippery ? 0.9 : 0;
         }
         if (inp.jump && this.onGround && !inp.block) {
-          this.vy = -14.5;
+          this.vy = JUMP_VEL;
           this.onGround = false;
           this.state = 'jump';
         }
@@ -158,7 +201,7 @@ export class Fighter {
     }
     // Walk / knockback drift.
     this.x += this.vx;
-    if (this.state === 'hit' || this.state === 'blockstun' || this.state === 'ko') this.vx *= 0.86;
+    if (this.state === 'hit' || this.state === 'blockstun' || this.state === 'ko') this.vx *= this.slippery ? 0.97 : 0.86;
     this.x = clamp(this.x, STAGE_LEFT, STAGE_RIGHT);
   }
 

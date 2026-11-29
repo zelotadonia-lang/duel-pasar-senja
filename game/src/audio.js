@@ -75,6 +75,39 @@ export class SoundBoard {
     }
   }
 
+  // The LV2 super: a rising boom — low sine drop plus a bright noise crash.
+  super() {
+    if (!this.ensure() || this.muted) return;
+    this.hit(true);
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(180, t);
+    o.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 900;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.25, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(f); f.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.32);
+  }
+
+  // Counter-hit sting: two bright pings, a fifth apart.
+  counter() {
+    if (!this.ensure() || this.muted) return;
+    const t = this.ctx.currentTime;
+    for (const [freq, when] of [[1568, 0], [2093, 0.06]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'square'; o.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.12, t + when);
+      g.gain.exponentialRampToValueAtTime(0.001, t + when + 0.1);
+      o.connect(g); g.connect(this.master);
+      o.start(t + when); o.stop(t + when + 0.12);
+    }
+  }
+
   whoosh() {
     if (!this.ensure() || this.muted) return;
     const t = this.ctx.currentTime;

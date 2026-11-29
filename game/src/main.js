@@ -1,9 +1,9 @@
-// main.js — the loop and the match: phases (title, intro, fight, ko,
+// main.js — the loop and the match: phases (title, select, intro, fight, ko,
 // roundEnd, matchEnd), the 60-second clock, best-of-3 rounds, hitstop,
 // KO slow-mo, the attract-mode CPU and the deterministic screenshot poses.
 // One job: advance the state and hand it to render.js every frame.
 
-import { VIEW, GROUND_Y, ROUND_TIME, ROUNDS_TO_WIN, IDLE_CPU_AFTER_MS, FIGHTERS, clamp } from './config.js';
+import { VIEW, GROUND_Y, ROUND_TIME, ROUNDS_TO_WIN, RAIN_ROUND, IDLE_CPU_AFTER_MS, FIGHTERS, FIGHTER_ORDER, DIFFICULTY, clamp } from './config.js';
 import { Fighter } from './fighters.js';
 import { Combat } from './combat.js';
 import { Effects } from './effects.js';
@@ -22,7 +22,7 @@ const combat = new Combat(fx, audio);
 const renderer = new Renderer(canvas);
 
 const game = {
-  phase: 'title',        // title | intro | fight | ko | roundEnd | matchEnd
+  phase: 'title',        // title | select | intro | fight | ko | roundEnd | matchEnd
   phaseFrame: 0,
   round: 1,
   timeLeft: ROUND_TIME,
@@ -32,6 +32,9 @@ const game = {
   introText: '', introSub: '', roundText: '', matchWinner: null,
   slowmo: 0,             // frames of KO slow motion left
   frozen: false,         // screenshot pose: render once, never advance
+  difficulty: 'serius',  // 'santai' | 'serius', picked on the title screen
+  selP1: 0, selP2: 1,    // character-select cursor per player (FIGHTER_ORDER)
+  selP1Done: false, selP2Done: false,
 };
 
 // Read-only handle for play-testing and the hosted top-10 page's console:
@@ -40,10 +43,14 @@ window.__duel = game;
 
 initInput(canvas);
 
+function selectedDef(slot) {
+  return FIGHTERS[FIGHTER_ORDER[slot]];
+}
+
 // ---- match flow
 function startMatch() {
-  game.p1.fullReset(440);
-  game.p2.fullReset(840);
+  game.p1 = new Fighter(selectedDef(game.selP1), 'p1', 440);
+  game.p2 = new Fighter(selectedDef(game.selP2), 'p2', 840);
   game.round = 1;
   startRound();
 }
@@ -51,13 +58,17 @@ function startMatch() {
 function startRound() {
   game.p1.reset(440);
   game.p2.reset(840);
+  // Round 3: the rain comes down and the wet pavement slides.
+  const rain = game.round >= RAIN_ROUND;
+  game.p1.slippery = rain;
+  game.p2.slippery = rain;
   combat.reset();
   fx.reset();
   game.timeLeft = ROUND_TIME;
   game.phase = 'intro';
   game.phaseFrame = 0;
   game.introText = `RONDE ${game.round}`;
-  game.introSub = '';
+  game.introSub = rain ? 'HUJAN DERAS — LANTAI LICIN!' : '';
 }
 
 function beginFight() {
@@ -97,29 +108,69 @@ function endRound(winner, reason) {
   }, 1500);
 }
 
-// ---- attract-mode CPU: drives a fighter nobody has touched for a while
+// ---- CPU: reads the fight like a player — footsies at its own kick range,
+// punishes a whiffed attack in recovery, blocks an incoming projectile,
+// spends a full meter on a special and a full super bar when the foe is
+// nearly done. Difficulty sets how fast it reacts and how often it commits.
 function cpuInput(me, foe) {
   const inp = { left: false, right: false, jump: false, block: false, jab: false, kick: false, special: false };
+  const d = DIFFICULTY[game.difficulty];
+  if (me.state === 'hit' || me.state === 'blockstun' || me.state === 'ko') return inp;
   const dx = foe.x - me.x;
   const dist = Math.abs(dx);
   const dir = dx > 0 ? 1 : -1;
-  if (me.state === 'hit' || me.state === 'blockstun' || me.state === 'ko') return inp;
-  // Block a close incoming attack or a projectile on its way.
-  const foeAttacking = ['jab', 'kick', 'special'].includes(foe.state);
-  const projComing = combat.projectiles.some((p) => p.owner === foe.side && (p.vx > 0) === (foe.x < me.x));
-  if ((foeAttacking && dist < 130) || projComing) {
-    if (Math.random() < 0.55) { inp.block = true; return inp; }
-    if (projComing && Math.random() < 0.4) { inp.jump = true; return inp; }
+  const toward = dir > 0 ? 'right' : 'left';
+  const away = dir > 0 ? 'left' : 'right';
+  const pref = me.moveData('kick').range + 30; // its own footsies range
+
+  // A projectile is already on its way: block it, or hop over it.
+  const projComing = combat.projectiles.some((p) => p.owner === foe.side && Math.sign(p.vx) === dir);
+  if (projComing && me.onGround) {
+    if (Math.random() < d.blockChance) { inp.block = true; return inp; }
+    if (Math.random() < 0.3) { inp.jump = true; inp[toward] = true; return inp; }
   }
-  if (dist > 95) {
-    if (dir > 0) inp.right = true; else inp.left = true;
-  } else {
-    const r = Math.random();
-    if (r < 0.45) inp.jab = true;
-    else if (r < 0.7) inp.kick = true;
-    else if (r < 0.8 && me.meter >= 100) inp.special = true;
-    else if (r < 0.88) { if (dir > 0) inp.left = true; else inp.right = true; }
+  // The foe is winding up close: hold block.
+  if (['jab', 'kick'].includes(foe.state) && dist < 150 && Math.random() < d.blockChance * 0.7) {
+    inp.block = true; return inp;
   }
+
+  // One decision per reaction window; between decisions it only walks.
+  if (me.cpuCd > 0) {
+    if (dist > pref + 24) inp[toward] = true;
+    else if (dist < pref - 46 && Math.random() < 0.4) inp[away] = true;
+    return inp;
+  }
+  me.cpuCd = d.reactFrames + Math.floor(Math.random() * 10);
+
+  // Whiff punish: the foe missed and is stuck in recovery — step in and hit.
+  if (foe.inRecovery() && dist < me.moveData('kick').range + 24 && Math.random() < d.punishChance) {
+    if (dist > me.moveData('jab').range) { inp.kick = true; } else { inp.jab = true; }
+    return inp;
+  }
+  // Full super bar and the foe is nearly done (or it is the rainy decider):
+  // spend it now.
+  if (me.meter >= 200 && !me.superUsed && (foe.hp <= 35 || game.round >= RAIN_ROUND) && dist > 120) {
+    inp.special = true; return inp;
+  }
+  // Full special bar at long range: throw the projectile.
+  if (me.meter >= 100 && dist > 170 && Math.random() < d.specialChance) {
+    inp.special = true; return inp;
+  }
+  // Footsies: close the gap, or back off when crowded.
+  if (dist > pref + 24) {
+    inp[toward] = true;
+    if (dist > 260 && Math.random() < d.jumpChance) inp.jump = true;
+    return inp;
+  }
+  if (dist < pref - 46) { inp[away] = true; return inp; }
+  // In range: strike, with the faster fighter jabbing more often.
+  const r = Math.random();
+  const jabBias = me.def.id === 'esteh' ? 0.55 : 0.4;
+  if (r < jabBias) inp.jab = true;
+  else if (r < 0.72) inp.kick = true;
+  else if (r < 0.8 && me.meter >= 100) inp.special = true;
+  else if (r < 0.88) inp[away] = true;
+  else inp.block = true;
   return inp;
 }
 
@@ -163,13 +214,50 @@ function tick(now) {
     // Idle sway on the title screen.
     game.p1.state = 'idle'; game.p2.state = 'idle';
     game.p1.stateFrame++; game.p2.stateFrame++;
+    if (globalKey('Digit1')) game.difficulty = 'santai';
+    if (globalKey('Digit2')) game.difficulty = 'serius';
     const start = globalKey('Enter') || globalKey('NumpadEnter') || mouseClicked();
     const m = mousePos();
     const onButton = m.x > VIEW.w / 2 - 190 && m.x < VIEW.w / 2 + 190 && m.y > 528 && m.y < 592;
     if (start && (!mouseClicked() || onButton)) {
       audio.ensure();
-      startMatch();
+      game.selP1 = 0; game.selP2 = 1;
+      game.selP1Done = false; game.selP2Done = false;
+      game.phase = 'select';
+      game.phaseFrame = 0;
     }
+    endFrame();
+    return;
+  }
+
+  if (game.phase === 'select') {
+    // P1 cycles with A/D, confirms with F; P2 cycles with arrows, confirms
+    // with K. Enter confirms both at once (mouse players, attract mode).
+    const i1 = readPlayer('p1');
+    const i2 = readPlayer('p2');
+    if (!game.selP1Done) {
+      if (globalKey('KeyA')) game.selP1 = (game.selP1 + FIGHTER_ORDER.length - 1) % FIGHTER_ORDER.length;
+      if (globalKey('KeyD')) game.selP1 = (game.selP1 + 1) % FIGHTER_ORDER.length;
+      if (i1.jab) game.selP1Done = true;
+    }
+    if (!game.selP2Done) {
+      if (globalKey('ArrowLeft')) game.selP2 = (game.selP2 + FIGHTER_ORDER.length - 1) % FIGHTER_ORDER.length;
+      if (globalKey('ArrowRight')) game.selP2 = (game.selP2 + 1) % FIGHTER_ORDER.length;
+      if (i2.jab) game.selP2Done = true;
+    }
+    // No mirror matches: the second pick slides off a taken fighter.
+    if (game.selP1Done && game.selP2 === game.selP1) game.selP2 = (game.selP2 + 1) % FIGHTER_ORDER.length;
+    if (game.selP1Done && game.selP2Done) { audio.bell(); startMatch(); endFrame(); return; }
+    if (globalKey('Enter') || globalKey('NumpadEnter')) {
+      if (game.selP1 === game.selP2) game.selP2 = (game.selP2 + 1) % FIGHTER_ORDER.length;
+      audio.bell(); startMatch(); endFrame(); return;
+    }
+    // Preview fighters pose on the stage behind the cards.
+    game.p1.def = selectedDef(game.selP1);
+    game.p2.def = selectedDef(game.selP2);
+    game.p1.x = 470; game.p2.x = 810;
+    game.p1.state = 'idle'; game.p2.state = 'idle';
+    game.p1.stateFrame++; game.p2.stateFrame++;
     endFrame();
     return;
   }

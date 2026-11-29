@@ -1,12 +1,24 @@
 // combat.js — resolves attacks: hitboxes vs hurtboxes, blocking, projectiles,
-// meter gains, hitstop and knockback. Pure resolution; it owns no drawing and
-// no input. main.js calls resolve() once per logic frame during the fight.
+// combos and counter-hits, meter gains, hitstop and knockback. Pure
+// resolution; it owns no drawing and no input. main.js calls resolvePair()
+// once per logic frame during the fight, for both pairings.
+//
+// Combo rule: a hit that lands while the defender is still reeling, or
+// within 40 frames of the attacker's last landed hit, extends the chain —
+// each chained hit deals a little less (x0.92 per link, floor x0.5), so the
+// reward is the chain itself and the meter it builds. A hit that lands while
+// the defender is still winding up an attack is a counter-hit: +50% damage
+// and a louder flash, so reading the opponent pays.
 
-import { MOVES, METER, PROJECTILE } from './config.js';
+import { METER, PROJECTILE, SUPER_PROJECTILE } from './config.js';
 
 export function boxesOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
+
+const COMBO_WINDOW = 40;   // frames to keep a chain alive after a landed hit
+const COUNTER_BONUS = 1.5; // counter-hit damage multiplier
+const COMBO_DECAY = 0.92;  // damage multiplier per extra chain link
 
 export class Combat {
   constructor(fx, audio) {
@@ -17,10 +29,11 @@ export class Combat {
 
   reset() { this.projectiles = []; }
 
-  // Fire the special's projectile at the end of its startup.
+  // Fire the special's (or the super's) projectile at the end of its startup.
   maybeFireSpecial(att, foe) {
-    if (att.move !== 'special' || att.stateFrame !== MOVES.special.startup) return;
-    const spec = PROJECTILE[att.def.id];
+    if ((att.move !== 'special' && att.move !== 'super') || att.stateFrame !== att.moveData(att.move).startup) return;
+    const isSuper = att.move === 'super';
+    const spec = isSuper ? SUPER_PROJECTILE[att.def.id] : PROJECTILE[att.def.id];
     this.projectiles.push({
       owner: att.side,
       x: att.x + att.facing * (att.w / 2 + 24),
@@ -28,9 +41,18 @@ export class Combat {
       vx: att.facing * spec.speed,
       w: spec.w, h: spec.h,
       dmg: spec.dmg, kb: spec.kb, hitstun: spec.hitstun,
-      color: spec.color, kind: att.def.id, spin: 0,
+      color: spec.color, kind: (isSuper ? 'super-' : '') + att.def.id,
+      spin: 0, isSuper,
+      chip: isSuper ? 3 : 0,
     });
-    this.audio.whoosh();
+    if (isSuper) {
+      this.fx.hitSpark(att.x + att.facing * 60, att.y - 84, true);
+      this.fx.shake(8);
+      this.fx.floatText(att.x, att.y - 150, `${att.def.superName}!`, '#ff5d8f');
+      this.audio.super();
+    } else {
+      this.audio.whoosh();
+    }
   }
 
   // Called with (attacker, defender) for both pairings each frame.
@@ -39,9 +61,9 @@ export class Combat {
     if (box && !att.moveHitDone && def.state !== 'ko') {
       if (boxesOverlap(box, def.hurtbox())) {
         att.moveHitDone = true;
-        const m = MOVES[att.move];
+        const m = att.moveData(att.move);
         const blocked = defBlocking && def.onGround;
-        this.applyHit(att, def, m.dmg, m.kb, m.hitstun, blocked, box);
+        this.applyHit(att, def, m.dmg, m.kb, m.hitstun, blocked, box, m.chip);
       }
     }
     // Projectiles owned by att, tested against def.
@@ -52,29 +74,45 @@ export class Combat {
         p.done = true;
         const blocked = defBlocking && def.onGround;
         const cx = p.x, cy = p.y;
-        this.applyHit(att, def, p.dmg, p.kb, p.hitstun, blocked, { x: cx - 10, y: cy - 10, w: 20, h: 20 });
+        this.applyHit(att, def, p.dmg, p.kb, p.hitstun, blocked, { x: cx - 10, y: cy - 10, w: 20, h: 20 }, p.chip || 0, p.isSuper);
       }
     }
   }
 
-  applyHit(att, def, dmg, kb, stun, blocked, box) {
+  applyHit(att, def, dmg, kb, stun, blocked, box, chip = 1, isSuper = false) {
     const cx = box.x + box.w / 2;
     const cy = box.y + box.h / 2;
     if (blocked) {
-      def.takeHit(dmg, kb, stun, true);
+      def.takeHit(dmg, kb, stun, true, { chip });
       this.fx.blockSpark(cx, cy);
       this.fx.hitstop(2);
       this.audio.block();
       this.fx.floatText(cx, cy - 30, 'TAHAN', '#9fd8ff');
-    } else {
-      def.takeHit(dmg, kb, stun, false);
-      att.gainMeter(METER.onHitDealt);
-      this.fx.hitSpark(cx, cy, dmg >= 9);
-      this.fx.hitstop(dmg >= 9 ? 4 : 3);
-      this.fx.shake(dmg >= 9 ? 7 : 4);
-      this.fx.floatText(cx, cy - 34, `-${dmg}`, '#ffe66d');
-      this.audio.hit(dmg >= 9);
+      return;
     }
+    // Counter-hit: the defender was still winding up its own attack.
+    const counter = def.inStartup();
+    // Combo: the defender is still reeling, or the chain is still warm.
+    const chained = def.state === 'hit' || att.comboTimer > 0;
+    att.combo = chained ? att.combo + 1 : 1;
+    att.comboTimer = COMBO_WINDOW;
+    const scale = Math.max(0.5, Math.pow(COMBO_DECAY, att.combo - 1));
+    const finalDmg = Math.max(1, Math.round(dmg * scale * (counter ? COUNTER_BONUS : 1)));
+    def.takeHit(finalDmg, kb, stun, false);
+    att.gainMeter(METER.onHitDealt);
+    const heavy = finalDmg >= 9 || isSuper || counter;
+    this.fx.hitSpark(cx, cy, heavy);
+    this.fx.hitstop(isSuper ? 6 : finalDmg >= 9 ? 4 : 3);
+    this.fx.shake(isSuper ? 10 : finalDmg >= 9 ? 7 : 4);
+    if (counter) {
+      this.fx.floatText(cx, cy - 58, 'COUNTER!', '#ff5d8f');
+      this.audio.counter();
+    }
+    this.fx.floatText(cx, cy - 34, `-${finalDmg}`, '#ffe66d');
+    if (att.combo >= 2) {
+      this.fx.floatText(att.x, att.y - 150, `KOMBO x${att.combo}`, '#ffd166');
+    }
+    this.audio.hit(heavy);
   }
 
   updateProjectiles() {

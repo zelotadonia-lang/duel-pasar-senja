@@ -3,7 +3,7 @@
 // every screen. One job: draw the state main.js hands it. No logic here
 // changes the state; it only reads it.
 
-import { VIEW, GROUND_Y, PALETTE, clamp, lerp } from './config.js';
+import { VIEW, GROUND_Y, PALETTE, FIGHTERS, FIGHTER_ORDER, clamp, lerp } from './config.js';
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -50,10 +50,12 @@ export class Renderer {
     // Paint the WHOLE canvas every frame: anything left unpainted keeps the
     // previous frame's pixels (the title screen's button used to ghost into
     // the fight through the unpainted band behind the stalls).
+    // Round 3 rains: the sky goes darker and colder.
+    const rain = game.round >= 3 && game.phase !== 'title';
     const g = ctx.createLinearGradient(0, 0, 0, VIEW.h);
-    g.addColorStop(0, PALETTE.skyTop);
-    g.addColorStop(0.42, PALETTE.skyMid);
-    g.addColorStop(0.6, PALETTE.horizon);
+    g.addColorStop(0, rain ? '#120e2e' : PALETTE.skyTop);
+    g.addColorStop(0.42, rain ? '#2a1844' : PALETTE.skyMid);
+    g.addColorStop(0.6, rain ? '#5c2a1e' : PALETTE.horizon);
     g.addColorStop(0.63, '#241a3d');
     g.addColorStop(1, '#241a3d');
     ctx.fillStyle = g;
@@ -108,6 +110,24 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(255,179,71,0.16)';
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(VIEW.w, GROUND_Y); ctx.stroke();
+    if (rain) this.drawRain(ctx, game);
+  }
+
+  // Round-3 rain: diagonal streaks falling across the whole stage.
+  drawRain(ctx, game) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(174,194,255,0.35)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 70; i++) {
+      const x = (i * 97 + 53) % 1280;
+      const y = ((i * 173 + this.time * 520) % 720);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 9, y + 22);
+      ctx.stroke();
+    }
+    ctx.restore();
+    void game;
   }
 
   drawStall(ctx, x, label, awning, left, game) {
@@ -262,17 +282,24 @@ export class Renderer {
     // Head.
     ctx.fillStyle = skin;
     ctx.beginPath(); ctx.arc(2, headY, 14, 0, Math.PI * 2); ctx.fill();
-    // Hair / headgear: sate wears a red headband, bakso a bun.
+    // Hair / headgear: sate wears a red headband, bakso a bun, es teh a cap.
     if (def.id === 'sate') {
       ctx.fillStyle = '#c0392b';
       ctx.fillRect(-12, headY - 12, 30, 6);
       ctx.fillRect(14, headY - 12, 10, 14); // trailing tie
       ctx.fillStyle = '#171224';
       ctx.beginPath(); ctx.arc(2, headY - 14, 12, Math.PI, 0); ctx.fill();
-    } else {
+    } else if (def.id === 'bakso') {
       ctx.fillStyle = '#171224';
       ctx.beginPath(); ctx.arc(2, headY - 13, 12, Math.PI, 0); ctx.fill();
       ctx.beginPath(); ctx.arc(-6, headY - 20, 7, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Mas Es Teh: a yellow cap, brim forward.
+      ctx.fillStyle = '#f2c14e';
+      ctx.beginPath(); ctx.arc(2, headY - 10, 13, Math.PI, 0); ctx.fill();
+      ctx.fillRect(-11, headY - 12, 30, 5);
+      ctx.fillStyle = '#8a5a00';
+      ctx.fillRect(12, headY - 12, 12, 5);
     }
     // Eye, always looking at the opponent.
     ctx.fillStyle = '#171224';
@@ -347,6 +374,16 @@ export class Renderer {
       ctx.fillStyle = '#e4572e';
       ctx.fillRect(wx - 6, wy - 8, 7, 7);
       ctx.fillRect(wx + 4, wy - 9, 7, 7);
+    } else if (def.id === 'esteh') {
+      // A tall glass of iced tea, straw sticking out.
+      const wy = pose === 'jab' ? armY - 2 : pose === 'special' ? armY - 12 : armY + 26;
+      const wx = pose === 'jab' ? 56 : pose === 'special' ? 54 : 12;
+      ctx.fillStyle = '#eaf6ff';
+      ctx.fillRect(wx - 5, wy - 10, 12, 20);
+      ctx.fillStyle = '#c98d3a';
+      ctx.fillRect(wx - 3, wy - 6, 8, 14);
+      ctx.strokeStyle = '#ff5d8f'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(wx + 2, wy - 10); ctx.lineTo(wx + 8, wy - 20); ctx.stroke();
     } else {
       const wy = pose === 'kick' ? armY + 14 : armY + 26;
       ctx.strokeStyle = '#8d99ae'; ctx.lineWidth = 4;
@@ -362,16 +399,29 @@ export class Renderer {
     for (const p of game.combat.projectiles) {
       ctx.save();
       ctx.translate(p.x, p.y);
-      if (p.kind === 'sate') {
-        ctx.rotate(0);
-        ctx.strokeStyle = '#d9a066'; ctx.lineWidth = 3;
+      const isSuper = p.kind.startsWith('super-');
+      const base = isSuper ? p.kind.slice(6) : p.kind;
+      if (base === 'sate') {
+        ctx.strokeStyle = isSuper ? '#ff5d8f' : '#d9a066'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.stroke();
-        ctx.fillStyle = '#e4572e';
+        if (isSuper) { ctx.beginPath(); ctx.moveTo(-22, -12); ctx.lineTo(22, -12); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-22, 12); ctx.lineTo(22, 12); ctx.stroke(); }
+        ctx.fillStyle = isSuper ? '#ff5d8f' : '#e4572e';
         for (const dx of [-12, 0, 12]) { ctx.beginPath(); ctx.arc(dx, 0, 5, 0, Math.PI * 2); ctx.fill(); }
+      } else if (base === 'esteh') {
+        ctx.fillStyle = '#eaf6ff';
+        ctx.fillRect(-8, -14, 16, 28);
+        ctx.fillStyle = '#c98d3a';
+        ctx.fillRect(-6, -8, 12, 20);
+        ctx.strokeStyle = '#ff5d8f'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(2, -14); ctx.lineTo(8, -24); ctx.stroke();
+        if (isSuper) {
+          ctx.fillStyle = 'rgba(255,93,143,0.5)';
+          ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
+        }
       } else {
         ctx.rotate(p.spin);
-        ctx.fillStyle = '#e8b04b';
-        ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = isSuper ? '#ff5d8f' : '#e8b04b';
+        ctx.beginPath(); ctx.arc(0, 0, isSuper ? 26 : 15, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#c98d3a';
         ctx.beginPath(); ctx.arc(-5, -5, 5, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(6, 4, 4, 0, Math.PI * 2); ctx.fill();
@@ -444,16 +494,20 @@ export class Renderer {
     ctx.fillStyle = PALETTE.cream;
     ctx.fillText(`RONDE ${game.round}`, VIEW.w / 2, 104);
 
-    // Meters.
+    // Meters: two stages — 100 fills the LV1 special, 200 the LV2 super.
     this.meterBar(ctx, 40, VIEW.h - 42, 300, p1);
     this.meterBar(ctx, VIEW.w - 40 - 300, VIEW.h - 42, 300, p2);
+
+    // Combo counters, under each health bar.
+    if (p1.combo >= 2) this.comboTag(ctx, 44, 122, p1, false);
+    if (p2.combo >= 2) this.comboTag(ctx, VIEW.w - 44, 122, p2, true);
 
     // Controls hint, quiet.
     if (game.phase === 'fight') {
       ctx.font = '13px Arial, sans-serif';
       ctx.fillStyle = 'rgba(255,243,214,0.55)';
       ctx.textAlign = 'center';
-      ctx.fillText('P1: A/D gerak · W lompat · S tahan · F jab · G tendang · H jurus      P2: ←/→ · ↑ · ↓ · K · L · ;      R ulang · M suara', VIEW.w / 2, VIEW.h - 14);
+      ctx.fillText('P1: A/D gerak · W lompat · S tahan · F jab · G tendang · H jurus/super      P2: ←/→ · ↑ · ↓ · K · L · ;      R ulang · M suara', VIEW.w / 2, VIEW.h - 14);
     }
   }
 
@@ -498,23 +552,46 @@ export class Renderer {
     }
   }
 
+  comboTag(ctx, x, y, f, flip) {
+    ctx.font = 'bold 18px Arial, sans-serif';
+    ctx.fillStyle = PALETTE.meter;
+    ctx.textAlign = flip ? 'right' : 'left';
+    ctx.fillText(`KOMBO x${f.combo}`, x, y);
+    ctx.textAlign = 'left';
+  }
+
   meterBar(ctx, x, y, w, f) {
-    const frac = clamp(f.meter / 100, 0, 1);
+    const frac = clamp(f.meter / 200, 0, 1);
     ctx.fillStyle = 'rgba(23,18,36,0.85)';
     rr(ctx, x, y, w, 14, 7); ctx.fill();
     if (frac > 0) {
-      ctx.fillStyle = frac >= 1 ? PALETTE.spark : PALETTE.meter;
-      rr(ctx, x + 2, y + 2, Math.max(8, (w - 4) * frac), 10, 5); ctx.fill();
+      // LV1 half in amber, LV2 half in pink.
+      ctx.fillStyle = PALETTE.meter;
+      rr(ctx, x + 2, y + 2, Math.max(8, Math.min((w - 4) * frac, (w - 4) / 2)), 10, 5); ctx.fill();
+      if (frac > 0.5) {
+        ctx.fillStyle = PALETTE.super;
+        rr(ctx, x + 2 + (w - 4) / 2, y + 2, Math.max(8, (w - 4) * (frac - 0.5)), 10, 5); ctx.fill();
+      }
     }
-    ctx.font = 'bold 12px Arial, sans-serif';
+    // Tick between the two stages.
     ctx.fillStyle = PALETTE.cream;
+    ctx.fillRect(x + w / 2 - 1, y - 2, 2, 18);
+    ctx.font = 'bold 12px Arial, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(frac >= 1 ? 'JURUS SIAP!' : 'JURUS', x, y - 6);
+    if (f.meter >= 200) { ctx.fillStyle = PALETTE.super; ctx.fillText('SUPER SIAP!', x, y - 6); }
+    else if (f.meter >= 100) { ctx.fillStyle = PALETTE.spark; ctx.fillText('JURUS SIAP!', x, y - 6); }
+    else { ctx.fillStyle = PALETTE.cream; ctx.fillText('JURUS', x, y - 6); }
+    ctx.font = 'bold 11px Arial, sans-serif';
+    ctx.fillStyle = 'rgba(255,243,214,0.6)';
+    ctx.textAlign = 'right';
+    ctx.fillText('LV1 100 · LV2 200', x + w, y - 6);
+    ctx.textAlign = 'left';
   }
 
-  // ---- full-screen phases: title, intro, round end, match end
+  // ---- full-screen phases: title, select, intro, round end, match end
   drawScreens(ctx, game) {
     if (game.phase === 'title') this.drawTitle(ctx, game);
+    else if (game.phase === 'select') this.drawSelect(ctx, game);
     else if (game.phase === 'intro') {
       this.banner(ctx, game.introText, 84, PALETTE.cream);
       if (game.introSub) this.bannerSub(ctx, game.introSub);
@@ -550,6 +627,72 @@ export class Renderer {
     ctx.fillText(text, VIEW.w / 2, 348);
   }
 
+  // Character select: three cards, one per fighter, with stat bars and the
+  // two specials named. P1's cursor is red-orange, P2's is teal.
+  drawSelect(ctx, game) {
+    ctx.fillStyle = 'rgba(23,18,36,0.55)';
+    ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.cream;
+    ctx.font = 'bold 56px Arial, sans-serif';
+    ctx.fillText('PILIH PETARUNG', VIEW.w / 2, 120);
+    ctx.font = '19px Arial, sans-serif';
+    ctx.fillStyle = PALETTE.meter;
+    ctx.fillText('P1: A / D pilih · F konfirmasi      P2: ← / → pilih · K konfirmasi', VIEW.w / 2, 156);
+
+    const cardW = 320, cardH = 330, gap = 40;
+    const x0 = (VIEW.w - (cardW * 3 + gap * 2)) / 2;
+    FIGHTER_ORDER.forEach((id, i) => {
+      const d = FIGHTERS[id];
+      const x = x0 + i * (cardW + gap);
+      const y = 190;
+      const p1Here = game.selP1 === i;
+      const p2Here = game.selP2 === i;
+      // Card body.
+      ctx.fillStyle = 'rgba(23,18,36,0.88)';
+      rr(ctx, x, y, cardW, cardH, 14); ctx.fill();
+      ctx.lineWidth = p1Here || p2Here ? 4 : 2;
+      ctx.strokeStyle = p1Here && p2Here ? '#ff9f7a' : p1Here ? '#ff9f7a' : p2Here ? '#7fd8cd' : 'rgba(255,243,214,0.35)';
+      rr(ctx, x, y, cardW, cardH, 14); ctx.stroke();
+      // Colour band + name.
+      ctx.fillStyle = d.color;
+      ctx.fillRect(x, y, cardW, 10);
+      ctx.fillStyle = PALETTE.cream;
+      ctx.font = 'bold 30px Arial, sans-serif';
+      ctx.fillText(d.name, x + cardW / 2, y + 56);
+      ctx.font = 'italic 16px Arial, sans-serif';
+      ctx.fillStyle = 'rgba(255,243,214,0.8)';
+      ctx.fillText(`"${d.tagline}"`, x + cardW / 2, y + 84);
+      // Stat bars: speed / reach / power.
+      const rows = [['KECEPATAN', d.stats.speed], ['JANGKAUAN', d.stats.reach], ['TENAGA', d.stats.power]];
+      rows.forEach(([label, v], r) => {
+        const by = y + 116 + r * 30;
+        ctx.font = 'bold 14px Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = PALETTE.cream;
+        ctx.fillText(label, x + 24, by);
+        for (let s = 0; s < 5; s++) {
+          ctx.fillStyle = s < v ? d.color : 'rgba(255,243,214,0.2)';
+          ctx.fillRect(x + 150 + s * 30, by - 12, 24, 14);
+        }
+        ctx.textAlign = 'center';
+      });
+      // Special + super, named.
+      ctx.font = 'bold 16px Arial, sans-serif';
+      ctx.fillStyle = PALETTE.meter;
+      ctx.fillText(`JURUS LV1: ${d.specialName}`, x + cardW / 2, y + 226);
+      ctx.fillStyle = PALETTE.super;
+      ctx.fillText(`SUPER LV2: ${d.superName}`, x + cardW / 2, y + 254);
+      // Cursor tags.
+      ctx.font = 'bold 18px Arial, sans-serif';
+      if (p1Here) { ctx.fillStyle = '#ff9f7a'; ctx.fillText(game.selP1Done ? 'P1 SIAP' : '◀ P1 ▶', x + cardW / 2, y + 296); }
+      if (p2Here) { ctx.fillStyle = '#7fd8cd'; ctx.fillText(game.selP2Done ? 'P2 SIAP' : '◀ P2 ▶', x + cardW / 2, y + (p1Here ? 318 : 296)); }
+    });
+    ctx.font = '15px Arial, sans-serif';
+    ctx.fillStyle = 'rgba(255,243,214,0.7)';
+    ctx.fillText('ENTER — mulai dengan pilihan sekarang · Tanpa lawan? Diam 6 detik, CPU mengambil alih', VIEW.w / 2, 640);
+  }
+
   drawTitle(ctx, game) {
     ctx.fillStyle = 'rgba(23,18,36,0.55)';
     ctx.fillRect(0, 0, VIEW.w, VIEW.h);
@@ -559,21 +702,24 @@ export class Renderer {
     ctx.fillText('DUEL PASAR SENJA', VIEW.w / 2, 168);
     ctx.font = 'bold 26px Arial, sans-serif';
     ctx.fillStyle = PALETTE.meter;
-    ctx.fillText('Sate vs Bakso — Pasar Senja, 21.00', VIEW.w / 2, 212);
+    ctx.fillText('Sate vs Bakso vs Es Teh — Pasar Senja, 21.00', VIEW.w / 2, 212);
     ctx.font = '20px Arial, sans-serif';
     ctx.fillStyle = PALETTE.cream;
-    ctx.fillText('JAB · TENDANG · TAHAN · JURUS — Best of 3, 60 detik per ronde', VIEW.w / 2, 252);
+    ctx.fillText('KOMBO x3 · COUNTER-HIT · JURUS LV1 · SUPER LV2 — Best of 3, 60 detik', VIEW.w / 2, 252);
+    ctx.font = 'bold 19px Arial, sans-serif';
+    ctx.fillStyle = game.difficulty === 'serius' ? '#ff9f7a' : PALETTE.meter;
+    ctx.fillText(`CPU: [1] SANTAI   [2] SERIUS — sekarang: ${game.difficulty.toUpperCase()}`, VIEW.w / 2, 284);
 
     // Controls, two columns.
     ctx.font = 'bold 17px Arial, sans-serif';
     ctx.fillStyle = '#ff9f7a';
-    ctx.fillText('PEMAIN 1 — BANG SATE', 400, 320);
+    ctx.fillText('PEMAIN 1 — PILIH PETARUNG', 400, 320);
     ctx.fillStyle = '#7fd8cd';
-    ctx.fillText('PEMAIN 2 — MBAK BAKSO', 880, 320);
+    ctx.fillText('PEMAIN 2 — PILIH PETARUNG', 880, 320);
     ctx.font = '16px Arial, sans-serif';
     ctx.fillStyle = PALETTE.cream;
-    const p1lines = ['A / D — gerak', 'W — lompat', 'S — tahan', 'F — jab', 'G — tendang', 'H — jurus'];
-    const p2lines = ['← / → — gerak', '↑ — lompat', '↓ — tahan', 'K — jab', 'L — tendang', '; — jurus'];
+    const p1lines = ['A / D — gerak · pilih', 'W — lompat', 'S — tahan', 'F — jab · konfirmasi', 'G — tendang', 'H — jurus / super'];
+    const p2lines = ['← / → — gerak · pilih', '↑ — lompat', '↓ — tahan', 'K — jab · konfirmasi', 'L — tendang', '; — jurus / super'];
     p1lines.forEach((s, i) => ctx.fillText(s, 400, 352 + i * 26));
     p2lines.forEach((s, i) => ctx.fillText(s, 880, 352 + i * 26));
 

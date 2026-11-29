@@ -10,6 +10,7 @@ export const GRAVITY = 0.8;
 export const JUMP_VEL = -14.5;
 export const ROUND_TIME = 60;          // seconds per round
 export const ROUNDS_TO_WIN = 2;        // best of 3
+export const RAIN_ROUND = 3;           // round 3: heavy rain, slippery floor
 export const IDLE_CPU_AFTER_MS = 6000; // no key for this long -> CPU takes over
 
 export const PALETTE = {
@@ -31,29 +32,56 @@ export const PALETTE = {
   p2: '#2a9d8f',      // Mbak Bakso — teal
   p2Dark: '#14665d',
   p2Apron: '#1d3557',
+  p3: '#f2c14e',      // Mas Es Teh — golden yellow
+  p3Dark: '#8a5a00',
+  p3Apron: '#eaf6ff',
   spark: '#ffe66d',
   sparkHot: '#ff6b35',
   hpFull: '#7ee787',
   hpLow: '#e5484d',
   meter: '#ffd166',
+  super: '#ff5d8f',
   ghost: 'rgba(255,255,255,0.28)',
 };
 
-// One move table, shared by both fighters; reach/recovery is what makes the
+// Base move table; each fighter overrides the numbers that make its
 // match-up learnable (criterion 2): the jab is fast and short, the kick is
-// slow and long, the special is a projectile that costs a full meter.
+// slow and long, the special is a projectile that costs a full meter bar.
 export const MOVES = {
   jab:     { startup: 4,  active: 3, recovery: 9,  dmg: 5,  range: 56, height: 46, kb: 3, hitstun: 11, blockstun: 7,  chip: 1 },
   kick:    { startup: 9,  active: 4, recovery: 17, dmg: 9,  range: 88, height: 52, kb: 7, hitstun: 15, blockstun: 10, chip: 1 },
   special: { startup: 14, active: 1, recovery: 24, dmg: 12, range: 0,  height: 0,  kb: 9, hitstun: 18, blockstun: 12, chip: 0 },
+  super:   { startup: 18, active: 1, recovery: 30, dmg: 24, range: 0,  height: 0,  kb: 12, hitstun: 22, blockstun: 14, chip: 3 },
 };
+
+// A fighter's own numbers win over the base table where it says so.
+export function moveFor(def, name) {
+  const over = (def.moves && def.moves[name]) || {};
+  return { ...MOVES[name], ...over };
+}
 
 export const PROJECTILE = {
   sate:  { speed: 9.5, w: 46, h: 10, dmg: 12, kb: 9,  hitstun: 18, color: '#ffd166' },
   bakso: { speed: 7.0, w: 30, h: 30, dmg: 12, kb: 10, hitstun: 18, color: '#e8b04b' },
+  esteh: { speed: 11.0, w: 20, h: 26, dmg: 10, kb: 8,  hitstun: 16, color: '#ffd166' },
 };
 
-export const METER = { max: 100, onHitDealt: 14, onHitTaken: 7, onBlock: 4, specialCost: 100 };
+export const SUPER_PROJECTILE = {
+  sate:  { speed: 12.0, w: 78, h: 16, dmg: 22, kb: 13, hitstun: 22, color: '#ff5d8f' },
+  bakso: { speed: 6.5,  w: 54, h: 54, dmg: 26, kb: 14, hitstun: 24, color: '#ff5d8f' },
+  esteh: { speed: 13.0, w: 34, h: 40, dmg: 20, kb: 12, hitstun: 22, color: '#ff5d8f' },
+};
+
+// Two-stage meter: 100 fills the special (LV1), 200 fills the super (LV2,
+// once per round). Meter is earned by dealing and taking hits.
+export const METER = { max: 200, onHitDealt: 14, onHitTaken: 7, onBlock: 4, specialCost: 100, superCost: 200 };
+
+// CPU difficulty, picked on the title screen. Serius reacts twice as fast,
+// blocks and punishes whiffs far more often; Santai is a warm-up.
+export const DIFFICULTY = {
+  santai: { label: 'SANTAI', reactFrames: 26, blockChance: 0.45, punishChance: 0.45, specialChance: 0.3, jumpChance: 0.12 },
+  serius: { label: 'SERIUS', reactFrames: 12, blockChance: 0.7, punishChance: 0.85, specialChance: 0.55, jumpChance: 0.2 },
+};
 
 // Two players, one keyboard. P1 left hand (WASD + FGH), P2 right hand (arrows + KL;).
 export const CONTROLS = {
@@ -61,22 +89,47 @@ export const CONTROLS = {
   p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', jab: 'KeyK', kick: 'KeyL', special: 'Semicolon' },
 };
 
+// stats are 1–5 bars on the character-select card: speed / reach / power.
 export const FIGHTERS = {
   sate: {
     id: 'sate', name: 'BANG SATE', short: 'SATE',
     color: PALETTE.p1, dark: PALETTE.p1Dark, apron: PALETTE.p1Apron,
     walkSpeed: 3.5, width: 62, height: 118,
     tagline: 'Tusuknya cepat, harganya pas.',
-    specialName: 'TUSUK SATE',
+    specialName: 'TUSUK SATE', superName: 'HUJAN TUSUK',
+    stats: { speed: 4, reach: 3, power: 3 },
+    moves: {
+      jab: { startup: 4, dmg: 5, range: 56 },
+      kick: { startup: 9, dmg: 9, range: 88 },
+    },
   },
   bakso: {
     id: 'bakso', name: 'MBAK BAKSO', short: 'BAKSO',
     color: PALETTE.p2, dark: PALETTE.p2Dark, apron: PALETTE.p2Apron,
     walkSpeed: 2.9, width: 70, height: 112,
     tagline: 'Satu mangkuk, sekali pukul.',
-    specialName: 'BAKSO URAT',
+    specialName: 'BAKSO URAT', superName: 'BAKSO RAKSASA',
+    stats: { speed: 2, reach: 5, power: 5 },
+    moves: {
+      jab: { startup: 6, dmg: 6, range: 64 },
+      kick: { startup: 11, dmg: 11, range: 100 },
+    },
+  },
+  esteh: {
+    id: 'esteh', name: 'MAS ES TEH', short: 'ES TEH',
+    color: PALETTE.p3, dark: PALETTE.p3Dark, apron: PALETTE.p3Apron,
+    walkSpeed: 4.2, width: 54, height: 128,
+    tagline: 'Manis di depan, dingin di akhir.',
+    specialName: 'GELAS TERBANG', superName: 'BANJIR ES TEH',
+    stats: { speed: 5, reach: 4, power: 2 },
+    moves: {
+      jab: { startup: 3, dmg: 4, range: 50 },
+      kick: { startup: 8, dmg: 7, range: 96 },
+    },
   },
 };
+
+export const FIGHTER_ORDER = ['sate', 'bakso', 'esteh'];
 
 // Seeded RNG for deterministic screenshot scenes (shots.js). Gameplay uses
 // Math.random; only the posed scenes need repeatable particles.

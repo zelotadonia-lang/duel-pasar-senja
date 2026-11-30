@@ -4,7 +4,7 @@
 // The fighter knows its own frame counters; combat.js decides when a hit lands.
 // It also tracks its combo chain (hits landed in a row) for the HUD.
 
-import { GROUND_Y, STAGE_LEFT, STAGE_RIGHT, GRAVITY, JUMP_VEL, METER, moveFor, clamp } from './config.js';
+import { GROUND_Y, STAGE_LEFT, STAGE_RIGHT, GRAVITY, JUMP_VEL, METER, LAPAR, moveFor, clamp } from './config.js';
 import { airKickBox } from './jump.js';
 import { THROW } from './throws.js';
 
@@ -37,11 +37,17 @@ export class Fighter {
     this.cpuCd = 0;            // AI reaction cooldown, frames
     this.parryFrames = 0;      // frames left in which a hit would parry
     this.throwTapLeft = 0;     // frames left in which a throw tap can tech
+    this.tauntReward = false;  // a finished taunt banks meter (main.js pays it)
+    this.hungryNotified = false; // the hunger rumble has sounded this round
   }
 
   get w() { return this.def.width; }
   get h() { return this.def.height; }
-  get busy() { return ['jab', 'kick', 'special', 'super', 'throw', 'airkick', 'hit', 'blockstun', 'stagger', 'thrown', 'ko'].includes(this.state); }
+  // LAPAR: at 25 HP or less the fighter is hungry — hits deal more and
+  // meter comes faster. The getter is live, so the boost starts the frame
+  // the health bar crosses the line.
+  get hungry() { return this.hp <= LAPAR.hpAtMost && this.hp > 0; }
+  get busy() { return ['jab', 'kick', 'special', 'super', 'throw', 'airkick', 'taunt', 'hit', 'blockstun', 'stagger', 'thrown', 'ko'].includes(this.state); }
 
   // This fighter's own move numbers (its overrides win over the base table).
   moveData(name) { return moveFor(this.def, name); }
@@ -68,6 +74,7 @@ export class Fighter {
     this.hp = 100; this.ghostHp = 100; this.meter = 0; this.onGround = true;
     this.combo = 0; this.comboTimer = 0; this.superUsed = false;
     this.parryFrames = 0; this.throwTapLeft = 0;
+    this.tauntReward = false; this.hungryNotified = false;
   }
 
   fullReset(x) { this.reset(x); this.roundsWon = 0; }
@@ -122,6 +129,17 @@ export class Fighter {
     return true;
   }
 
+  // The taunt: 40 frames standing open, hands on hips. Finish it and the
+  // crowd pays you +40 meter; get hit mid-taunt and you paid for nothing.
+  startTaunt() {
+    if (this.busy || !this.onGround) return false;
+    this.move = null;
+    this.state = 'taunt';
+    this.stateFrame = 0;
+    this.vx = 0;
+    return true;
+  }
+
   // The jump kick: only from the air, only once per jump. It keeps its
   // forward momentum so a jump-in can cross up over the foe.
   startAirKick() {
@@ -164,7 +182,9 @@ export class Fighter {
       this.vx = this.facing * -kb * 0.4;
     } else {
       this.hp = Math.max(0, this.hp - dmg);
-      this.meter = Math.min(METER.max, this.meter + METER.onHitTaken);
+      // A hungry fighter banks meter faster even for taking a hit — the
+      // comeback feeds on the beating, not just on landing one.
+      this.meter = Math.min(METER.max, this.meter + Math.round(METER.onHitTaken * (this.hungry ? LAPAR.meterMult : 1)));
       this.state = 'hit';
       this.stateFrame = 0;
       this.stunFrames = stun;
@@ -203,6 +223,15 @@ export class Fighter {
       case 'thrown':
         // Slammed: down until the stun runs out and the feet touch the floor.
         if (this.stateFrame >= this.stunFrames && this.onGround) { this.state = 'idle'; this.stateFrame = 0; }
+        break;
+      case 'taunt':
+        // Open for the full 40 frames; finishing it banks meter (main.js
+        // pays the reward when it sees the flag). A hit interrupts it —
+        // takeHit moves the state away and the flag never rises.
+        if (this.stateFrame >= LAPAR.tauntFrames) {
+          this.state = 'idle'; this.stateFrame = 0;
+          this.tauntReward = true;
+        }
         break;
       case 'airkick': {
         // The boot stays out while the fighter is up; landing ends it.
@@ -256,7 +285,8 @@ export class Fighter {
           // A fresh block tap arms the 6-frame parry window; a fresh throw
           // tap arms the tech window and, up close, starts a throw.
           if (inp.blockTap) this.parryFrames = 6;
-          if (inp.throw) {
+          if (inp.taunt) this.startTaunt();
+          else if (inp.throw) {
             this.throwTapLeft = 6;
             this.startMove('throw');
           } else if (inp.jab) this.startMove('jab');

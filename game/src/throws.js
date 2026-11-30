@@ -37,8 +37,10 @@ export function tryThrow(att, def, fx, audio) {
   const chained = def.state === 'hit' || att.comboTimer > 0;
   att.combo = chained ? att.combo + 1 : 1;
   att.comboTimer = 40;
-  def.takeThrow(THROW.dmg, att.facing);
-  att.gainMeter(THROW.meterGain);
+  // LAPAR feeds the throw too: a hungry grabber slams a quarter harder.
+  const throwDmg = Math.max(1, Math.round(THROW.dmg * (att.hungry ? 1.25 : 1)));
+  def.takeThrow(throwDmg, att.facing);
+  att.gainMeter(Math.round(THROW.meterGain * (att.hungry ? 1.5 : 1)));
   fx.hitstop(4);
   fx.shake(6);
   fx.dust(def.x, def.y, 8);

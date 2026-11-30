@@ -10,7 +10,7 @@
 // the defender is still winding up an attack is a counter-hit: +50% damage
 // and a louder flash, so reading the opponent pays.
 
-import { METER, PROJECTILE, SUPER_PROJECTILE } from './config.js';
+import { METER, LAPAR, PROJECTILE, SUPER_PROJECTILE } from './config.js';
 import { tryParry } from './parry.js';
 import { tryThrow } from './throws.js';
 
@@ -113,9 +113,12 @@ export class Combat {
     att.combo = chained ? att.combo + 1 : 1;
     att.comboTimer = COMBO_WINDOW;
     const scale = Math.max(0.5, Math.pow(COMBO_DECAY, att.combo - 1));
-    const finalDmg = Math.max(1, Math.round(dmg * scale * (counter ? COUNTER_BONUS : 1)));
+    // LAPAR: a hungry attacker hits a quarter harder — the comeback is
+    // priced into every strike, throw and projectile, not just the jab.
+    const hungryMult = att.hungry ? LAPAR.dmgMult : 1;
+    const finalDmg = Math.max(1, Math.round(dmg * scale * (counter ? COUNTER_BONUS : 1) * hungryMult));
     def.takeHit(finalDmg, kb, stun, false);
-    att.gainMeter(METER.onHitDealt);
+    att.gainMeter(Math.round(METER.onHitDealt * (att.hungry ? LAPAR.meterMult : 1)));
     const heavy = finalDmg >= 9 || isSuper || counter;
     this.fx.hitSpark(cx, cy, heavy);
     this.fx.hitstop(isSuper ? 6 : finalDmg >= 9 ? 4 : 3);

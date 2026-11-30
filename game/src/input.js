@@ -58,6 +58,7 @@ export function readPlayer(side) {
     kick: wasPressed(c.kick),
     special: wasPressed(c.special),
     throw: wasPressed(c.throw),
+    taunt: wasPressed(c.taunt),
   };
 }
 

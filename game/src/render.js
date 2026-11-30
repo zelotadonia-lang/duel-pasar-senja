@@ -4,6 +4,7 @@
 // changes the state; it only reads it.
 
 import { VIEW, GROUND_Y, PALETTE, FIGHTERS, FIGHTER_ORDER, clamp, lerp } from './config.js';
+import { PICKUP } from './pickups.js';
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -31,6 +32,7 @@ export class Renderer {
     this.drawStage(ctx, game);
     if (game.phase !== 'title') {
       this.drawProjectiles(ctx, game);
+      this.drawPickups(ctx, game);
       this.drawFighter(ctx, game.p2, game);
       this.drawFighter(ctx, game.p1, game);
       this.drawParticles(ctx, game);
@@ -307,6 +309,14 @@ export class Renderer {
       ctx.textAlign = 'center';
       ctx.fillText('PARRY', 0, -124);
     }
+    // LAPAR: a hungry fighter burns with a pulsing ember ring — the whole
+    // street can see the comeback is armed.
+    if (f.hungry) {
+      const pulse = 0.55 + 0.35 * Math.sin(this.time * 6);
+      ctx.strokeStyle = `rgba(255,107,53,${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, -60, 62 + Math.sin(this.time * 6) * 3, 0, Math.PI * 2); ctx.stroke();
+    }
     // Dazed stars circling a parried fighter.
     if (f.state === 'stagger') {
       for (let i = 0; i < 3; i++) {
@@ -459,6 +469,19 @@ export class Renderer {
       ctx.rotate(-2.4);
       ctx.fillRect(-5, -34, 10, 36);
       ctx.restore();
+    } else if (pose === 'taunt') {
+      // Hands on hips, chin up: the front arm bends to the hip, the back
+      // arm waves the opponent in.
+      ctx.save();
+      ctx.translate(6, armY + 10);
+      ctx.rotate(0.9);
+      ctx.fillRect(-5, 0, 10, 26);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(-6, armY + 6);
+      ctx.rotate(1.9);
+      ctx.fillRect(-5, -26, 10, 28);
+      ctx.restore();
     } else {
       // Idle / walk / jump: arm hangs, weapon in hand.
       ctx.save();
@@ -528,6 +551,42 @@ export class Renderer {
         ctx.fillStyle = '#c98d3a';
         ctx.beginPath(); ctx.arc(-5, -5, 5, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(6, 4, 4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Food the cart dropped: a skewer or a glass, glowing on the pavement
+  // until someone walks over it. About to go cold, it blinks.
+  drawPickups(ctx, game) {
+    for (const it of game.pickups.items) {
+      const spec = PICKUP[it.kind];
+      const bob = it.landed ? Math.sin(this.time * 3 + it.x) * 3 : 0;
+      const blink = it.life < 180 ? (Math.floor(it.life / 12) % 2 === 0 ? 1 : 0.3) : 1;
+      ctx.save();
+      ctx.globalAlpha = blink;
+      ctx.translate(it.x, it.y + bob);
+      // Warm glow under the drop, so it reads from across the stage.
+      ctx.fillStyle = it.kind === 'sate' ? 'rgba(255,209,102,0.22)' : 'rgba(127,216,205,0.22)';
+      ctx.beginPath(); ctx.ellipse(0, 6, 34, 8, 0, 0, Math.PI * 2); ctx.fill();
+      if (it.kind === 'sate') {
+        ctx.strokeStyle = '#d9a066'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.stroke();
+        ctx.fillStyle = '#e4572e';
+        for (const dx of [-12, 0, 12]) { ctx.beginPath(); ctx.arc(dx, -2, 6, 0, Math.PI * 2); ctx.fill(); }
+      } else {
+        ctx.fillStyle = '#eaf6ff';
+        ctx.fillRect(-8, -18, 16, 22);
+        ctx.fillStyle = '#c98d3a';
+        ctx.fillRect(-6, -12, 12, 14);
+        ctx.strokeStyle = '#ff5d8f'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(2, -18); ctx.lineTo(8, -28); ctx.stroke();
+      }
+      if (it.landed) {
+        ctx.font = 'bold 12px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = spec.color;
+        ctx.fillText(spec.label, 0, -34);
       }
       ctx.restore();
     }
@@ -612,13 +671,25 @@ export class Renderer {
     if (p1.combo >= 2) this.comboTag(ctx, 44, 122, p1, false);
     if (p2.combo >= 2) this.comboTag(ctx, VIEW.w - 44, 122, p2, true);
 
+    // LAPAR! tags: the hungry fighter's comeback is named, with its price.
+    if (p1.hungry) this.hungerTag(ctx, 44, 144, false);
+    if (p2.hungry) this.hungerTag(ctx, VIEW.w - 44, 144, true);
+
     // Controls hint, quiet.
     if (game.phase === 'fight') {
       ctx.font = '13px Arial, sans-serif';
       ctx.fillStyle = 'rgba(255,243,214,0.55)';
       ctx.textAlign = 'center';
-      ctx.fillText('P1: A/D gerak · W lompat · S tahan (tepat = PARRY) · F jab · G tendang · T lempar · H jurus/super      P2: ←/→ · ↑ · ↓ · K · L · O lempar · ; jurus      R ulang · M suara', VIEW.w / 2, VIEW.h - 14);
+      ctx.fillText('P1: A/D gerak · W lompat · S tahan (tepat = PARRY) · F jab · G tendang · T lempar · Y ejek · H jurus/super      P2: ←/→ · ↑ · ↓ · K · L · O lempar · P ejek · ; jurus      R ulang · M suara', VIEW.w / 2, VIEW.h - 14);
     }
+  }
+
+  hungerTag(ctx, x, y, flip) {
+    ctx.font = 'bold 16px Arial, sans-serif';
+    ctx.fillStyle = '#ff6b35';
+    ctx.textAlign = flip ? 'right' : 'left';
+    ctx.fillText('LAPAR! +25% SERANG · +50% METER', x, y);
+    ctx.textAlign = 'left';
   }
 
   healthBar(ctx, x, y, w, h, f, flip) {
@@ -814,9 +885,9 @@ export class Renderer {
     ctx.font = 'bold 26px Arial, sans-serif';
     ctx.fillStyle = PALETTE.meter;
     ctx.fillText('Sate vs Bakso vs Es Teh — Pasar Senja, 21.00', VIEW.w / 2, 212);
-    ctx.font = '20px Arial, sans-serif';
+    ctx.font = '17px Arial, sans-serif';
     ctx.fillStyle = PALETTE.cream;
-    ctx.fillText('LOMPAT · LEMPAR · PARRY · KOMBO x3 · COUNTER-HIT · JURUS LV1 · SUPER LV2 — Best of 3, 60 detik', VIEW.w / 2, 252);
+    ctx.fillText('LOMPAT · LEMPAR · PARRY · LAPAR · TAUNT · JATUHAN GEROBAK · KOMBO x3 · COUNTER-HIT · JURUS LV1 · SUPER LV2 — Best of 3, 60 detik', VIEW.w / 2, 252);
     ctx.font = 'bold 19px Arial, sans-serif';
     ctx.fillStyle = game.difficulty === 'serius' ? '#ff9f7a' : PALETTE.meter;
     ctx.fillText(`CPU: [1] SANTAI   [2] SERIUS — sekarang: ${game.difficulty.toUpperCase()}`, VIEW.w / 2, 284);
@@ -829,10 +900,10 @@ export class Renderer {
     ctx.fillText('PEMAIN 2 — PILIH PETARUNG', 880, 320);
     ctx.font = '16px Arial, sans-serif';
     ctx.fillStyle = PALETTE.cream;
-    const p1lines = ['A / D — gerak · pilih', 'W — lompat · G di udara = tendangan', 'S — tahan · tepat sebelum pukulan = PARRY', 'F — jab · konfirmasi', 'G — tendang', 'T — lempar (kalahkan blok)', 'H — jurus / super'];
-    const p2lines = ['← / → — gerak · pilih', '↑ — lompat · L di udara = tendangan', '↓ — tahan · tepat sebelum pukulan = PARRY', 'K — jab · konfirmasi', 'L — tendang', 'O — lempar (kalahkan blok)', '; — jurus / super'];
-    p1lines.forEach((s, i) => ctx.fillText(s, 400, 348 + i * 24));
-    p2lines.forEach((s, i) => ctx.fillText(s, 880, 348 + i * 24));
+    const p1lines = ['A / D — gerak · pilih', 'W — lompat · G di udara = tendangan', 'S — tahan · tepat sebelum pukulan = PARRY', 'F — jab · konfirmasi', 'G — tendang', 'T — lempar (kalahkan blok)', 'Y — ejek (+40 meter, 40 frame terbuka)', 'H — jurus / super'];
+    const p2lines = ['← / → — gerak · pilih', '↑ — lompat · L di udara = tendangan', '↓ — tahan · tepat sebelum pukulan = PARRY', 'K — jab · konfirmasi', 'L — tendang', 'O — lempar (kalahkan blok)', 'P — ejek (+40 meter, 40 frame terbuka)', '; — jurus / super'];
+    p1lines.forEach((s, i) => ctx.fillText(s, 400, 346 + i * 22));
+    p2lines.forEach((s, i) => ctx.fillText(s, 880, 346 + i * 22));
 
     // Start button, pulsing gently.
     const pulse = 1 + 0.03 * Math.sin(this.time * 3);

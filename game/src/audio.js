@@ -93,6 +93,53 @@ export class SoundBoard {
     o.start(t); o.stop(t + 0.32);
   }
 
+  // The pickup chime: two warm pings — food grabbed, round turning.
+  pickup() {
+    if (!this.ensure() || this.muted) return;
+    const t = this.ctx.currentTime;
+    for (const [freq, when] of [[1046, 0], [1568, 0.07]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle'; o.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.18, t + when);
+      g.gain.exponentialRampToValueAtTime(0.001, t + when + 0.16);
+      o.connect(g); g.connect(this.master);
+      o.start(t + when); o.stop(t + when + 0.18);
+    }
+  }
+
+  // The taunt: a short cocky blip, low then high — showing off, out loud.
+  taunt() {
+    if (!this.ensure() || this.muted) return;
+    const t = this.ctx.currentTime;
+    for (const [freq, when] of [[392, 0], [523, 0.09], [659, 0.18]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'square'; o.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.09, t + when);
+      g.gain.exponentialRampToValueAtTime(0.001, t + when + 0.1);
+      o.connect(g); g.connect(this.master);
+      o.start(t + when); o.stop(t + when + 0.12);
+    }
+  }
+
+  // LAPAR: a low stomach rumble — two slow sine drops, felt more than heard.
+  lapar() {
+    if (!this.ensure() || this.muted) return;
+    const t = this.ctx.currentTime;
+    for (const when of [0, 0.28]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(90, t + when);
+      o.frequency.exponentialRampToValueAtTime(45, t + when + 0.22);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.35, t + when);
+      g.gain.exponentialRampToValueAtTime(0.001, t + when + 0.24);
+      o.connect(g); g.connect(this.master);
+      o.start(t + when); o.stop(t + when + 0.26);
+    }
+  }
+
   // The parry sting: three bright pings climbing a major triad, quick and
   // unmistakable — the sound of a read paying off.
   parry() {

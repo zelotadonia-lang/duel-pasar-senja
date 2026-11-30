@@ -80,6 +80,18 @@ export const SUPER_PROJECTILE = {
 // once per round). Meter is earned by dealing and taking hits.
 export const METER = { max: 200, onHitDealt: 14, onHitTaken: 7, onBlock: 4, specialCost: 100, superCost: 200 };
 
+// LAPAR: the comeback. At 25 HP or less a fighter is hungry — hits deal
+// 25% more and every meter gain is half again, so a losing round can turn
+// on one good read. The HUD and the fighter both show it: a pulsing ember
+// ring and a LAPAR! tag under the health bar.
+export const LAPAR = {
+  hpAtMost: 25,       // hunger starts here
+  dmgMult: 1.25,      // damage dealt while hungry
+  meterMult: 1.5,     // meter gained while hungry (dealt and taken)
+  tauntMeter: 40,     // meter a finished taunt banks
+  tauntFrames: 40,    // how long a taunt leaves you open
+};
+
 // CPU difficulty, picked on the title screen. Serius reacts twice as fast,
 // blocks and punishes whiffs far more often; Santai is a warm-up.
 export const DIFFICULTY = {
@@ -87,12 +99,13 @@ export const DIFFICULTY = {
   serius: { label: 'SERIUS', reactFrames: 12, blockChance: 0.7, punishChance: 0.85, specialChance: 0.55, jumpChance: 0.2 },
 };
 
-// Two players, one keyboard. P1 left hand (WASD + FGH + T), P2 right hand
-// (arrows + KL; + O). T / O throw up close; tapping block right before a
-// hit lands parries it.
+// Two players, one keyboard. P1 left hand (WASD + FGH + T + Y), P2 right
+// hand (arrows + KL; + O + P). T / O throw up close; tapping block right
+// before a hit lands parries it; Y / P is a taunt — 40 frames open, +40
+// meter if it finishes, so showing off is a bet, not a pose.
 export const CONTROLS = {
-  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', jab: 'KeyF', kick: 'KeyG', special: 'KeyH', throw: 'KeyT' },
-  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', jab: 'KeyK', kick: 'KeyL', special: 'Semicolon', throw: 'KeyO' },
+  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', jab: 'KeyF', kick: 'KeyG', special: 'KeyH', throw: 'KeyT', taunt: 'KeyY' },
+  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', jab: 'KeyK', kick: 'KeyL', special: 'Semicolon', throw: 'KeyO', taunt: 'KeyP' },
 };
 
 // stats are 1–5 bars on the character-select card: speed / reach / power.

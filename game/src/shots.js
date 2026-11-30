@@ -13,6 +13,7 @@ function basePose(game) {
   game.fx.reset();
   game.fx.seed(1);
   game.cart.reset();
+  game.pickups.reset();
   game.koAtCart = false;
 }
 
@@ -30,48 +31,48 @@ export function poseScene(game, name, seed) {
   }
 
   if (name === 'cover') {
-    // The parry, round 2: Bang Sate taps block at the last instant, a gold
-    // ring around him, Mbak Bakso dazed mid-swing — PARRY! in gold over a
-    // live KOMBO x3 chain, meter past LV1.
+    // The pickup drop, round 2: the gerobak just rolled past and a skewer
+    // of sate is glowing on the pavement between the fighters — Mbak Bakso
+    // at 22 HP, hungry, ember ring burning, LAPAR! under her health bar,
+    // Bang Sate closing in to steal it first.
     basePose(game);
     game.p1.def = FIGHTERS.sate;
     game.phase = 'fight';
     game.round = 2;
-    game.timeLeft = 47;
+    game.timeLeft = 44;
     game.p1.hp = 100; game.p1.ghostHp = 100;
-    game.p2.hp = 62; game.p2.ghostHp = 74;
+    game.p2.hp = 22; game.p2.ghostHp = 30;
     game.p1.roundsWon = 1; game.p2.roundsWon = 0;
-    game.p1.meter = 158; game.p2.meter = 100;
-    game.p1.combo = 3; game.p1.comboTimer = 30;
-    game.p1.x = 520; game.p2.x = 660;
+    game.p1.meter = 120; game.p2.meter = 60;
+    game.p1.combo = 2; game.p1.comboTimer = 30;
+    game.p1.x = 470; game.p2.x = 730;
     game.p1.y = GROUND_Y; game.p2.y = GROUND_Y;
-    game.p1.state = 'block'; game.p1.stateFrame = 6;
-    game.p1.parryFrames = 6;
-    game.p2.state = 'stagger'; game.p2.stateFrame = 8;
-    game.fx.dust(610, GROUND_Y - 60, 6);
-    game.fx.floatText(620, GROUND_Y - 170, 'PARRY!', '#ffd166');
-    game.fx.floatText(500, GROUND_Y - 200, '+50 METER', '#ffd166');
-    game.fx.dust(520, GROUND_Y, 5);
+    game.p1.state = 'walk'; game.p1.stateFrame = 8; game.p1.walkCycle = 1.2;
+    game.p2.state = 'idle'; game.p2.stateFrame = 10;
+    game.pickups.items = [{ kind: 'sate', x: 600, y: GROUND_Y - 8, vy: 0, life: 600, landed: true, bounce: 0 }];
+    game.fx.floatText(600, 330, 'TUSUK SATE JATUH!', '#ffd166');
+    game.fx.dust(600, GROUND_Y, 6);
     return;
   }
 
   if (name === 'special') {
-    // The throw, round 1: Mas Es Teh has both hands on Mbak Bakso and lifts
-    // her clean off the pavement — LEMPAR! over the slam, dust at her feet.
+    // The taunt, round 1: Mas Es Teh stands open, hands on hips, HEH!
+    // over his head and +40 METER banking — Mbak Bakso closing in to make
+    // him pay for showing off.
     basePose(game);
     game.p1.def = FIGHTERS.esteh;
     game.phase = 'fight';
     game.round = 1;
     game.timeLeft = 38;
-    game.p1.hp = 71; game.p1.ghostHp = 78;
-    game.p2.hp = 84; game.p2.ghostHp = 84;
-    game.p1.meter = 22; game.p2.meter = 46;
-    game.p1.x = 560; game.p2.x = 640;
-    game.p1.y = GROUND_Y; game.p2.y = GROUND_Y - 70;
-    game.p1.state = 'throw'; game.p1.move = 'throw'; game.p1.stateFrame = 6;
-    game.p2.state = 'thrown'; game.p2.stateFrame = 4;
-    game.fx.dust(640, GROUND_Y, 8);
-    game.fx.floatText(600, GROUND_Y - 150, 'LEMPAR!', '#ff9f7a');
+    game.p1.hp = 88; game.p1.ghostHp = 92;
+    game.p2.hp = 71; game.p2.ghostHp = 71;
+    game.p1.meter = 60; game.p2.meter = 46;
+    game.p1.x = 520; game.p2.x = 780;
+    game.p1.y = GROUND_Y; game.p2.y = GROUND_Y;
+    game.p1.state = 'taunt'; game.p1.stateFrame = 20;
+    game.p2.state = 'walk'; game.p2.stateFrame = 6; game.p2.walkCycle = 0.8;
+    game.fx.floatText(520, GROUND_Y - 170, 'HEH!', '#ffd166');
+    game.fx.floatText(520, GROUND_Y - 204, '+40 METER', '#ffd166');
     return;
   }
 

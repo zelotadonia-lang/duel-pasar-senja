@@ -3,13 +3,14 @@
 // KO slow-mo, the attract-mode CPU and the deterministic screenshot poses.
 // One job: advance the state and hand it to render.js every frame.
 
-import { VIEW, GROUND_Y, ROUND_TIME, ROUNDS_TO_WIN, RAIN_ROUND, IDLE_CPU_AFTER_MS, FIGHTERS, FIGHTER_ORDER, DIFFICULTY, clamp } from './config.js';
+import { VIEW, GROUND_Y, ROUND_TIME, ROUNDS_TO_WIN, RAIN_ROUND, IDLE_CPU_AFTER_MS, FIGHTERS, FIGHTER_ORDER, DIFFICULTY, LAPAR, clamp } from './config.js';
 import { Fighter } from './fighters.js';
 import { Combat } from './combat.js';
 import { Effects } from './effects.js';
 import { SoundBoard } from './audio.js';
 import { Renderer } from './render.js';
 import { SateCart } from './cart.js';
+import { Pickups, PICKUP } from './pickups.js';
 import { initInput, readPlayer, endFrame, globalKey, mouseClicked, mousePos, idleMs } from './input.js';
 import { poseScene } from './shots.js';
 
@@ -37,6 +38,8 @@ const game = {
   selP1: 0, selP2: 1,    // character-select cursor per player (FIGHTER_ORDER)
   selP1Done: false, selP2Done: false,
   cart: new SateCart(),  // the gerobak sate that rolls past twice a round
+  pickups: new Pickups(), // food the cart drops — worth fighting over
+  cartDropDone: false,   // this pass already dropped its food (re-armed per pass)
   koAtCart: false,       // this round's KO happened while the cart passed
 };
 
@@ -68,6 +71,8 @@ function startRound() {
   combat.reset();
   fx.reset();
   game.cart.reset();
+  game.pickups.reset();
+  game.cartDropDone = false;
   game.koAtCart = false;
   game.timeLeft = ROUND_TIME;
   game.phase = 'intro';
@@ -128,15 +133,30 @@ function endRound(winner, reason) {
 // strike now and then, techs a throw it sees coming, and jumps in with an
 // air kick. Difficulty sets how fast it reacts and how often it commits.
 function cpuInput(me, foe) {
-  const inp = { left: false, right: false, jump: false, block: false, blockTap: false, jab: false, kick: false, special: false, throw: false };
+  const inp = { left: false, right: false, jump: false, block: false, blockTap: false, jab: false, kick: false, special: false, throw: false, taunt: false };
   const d = DIFFICULTY[game.difficulty];
-  if (me.state === 'hit' || me.state === 'blockstun' || me.state === 'ko' || me.state === 'stagger' || me.state === 'thrown') return inp;
+  if (me.state === 'hit' || me.state === 'blockstun' || me.state === 'ko' || me.state === 'stagger' || me.state === 'thrown' || me.state === 'taunt') return inp;
   const dx = foe.x - me.x;
   const dist = Math.abs(dx);
   const dir = dx > 0 ? 1 : -1;
   const toward = dir > 0 ? 'right' : 'left';
   const away = dir > 0 ? 'left' : 'right';
   const pref = me.moveData('kick').range + 30; // its own footsies range
+
+  // Food on the pavement beats footsies: if a pickup is lying closer to
+  // me than the foe is dangerous, go and eat it first.
+  const drop = game.pickups.items.find((it) => it.landed);
+  if (drop && me.onGround && foe.state !== 'jab' && foe.state !== 'kick') {
+    const myGap = Math.abs(drop.x - me.x);
+    const foeGap = Math.abs(drop.x - foe.x);
+    if (myGap < 320 && myGap < foeGap + 60) {
+      if (myGap > PICKUP.grabRange) { inp[drop.x > me.x ? 'right' : 'left'] = true; return inp; }
+    }
+  }
+  // Ahead on health, far away, meter short of a bar: show off, bank +40.
+  if (foe.hp <= 30 && dist > 320 && me.meter < 100 && Math.random() < 0.08) {
+    inp.taunt = true; return inp;
+  }
 
   // The foe is winding up a throw: tech it by pressing throw in the same beat.
   if (foe.state === 'throw' && dist < 110 && Math.random() < 0.35) {
@@ -206,7 +226,7 @@ function cpuInput(me, foe) {
 
 function humanOrCpu(side, fighter, foe, now) {
   const inp = readPlayer(side);
-  const touched = inp.left || inp.right || inp.jump || inp.block || inp.jab || inp.kick || inp.special || inp.throw;
+  const touched = inp.left || inp.right || inp.jump || inp.block || inp.jab || inp.kick || inp.special || inp.throw || inp.taunt;
   if (touched) {
     fighter.cpu = false;
     fighter.lastInputAt = now;
@@ -308,7 +328,25 @@ function tick(now) {
 
     // Clock.
     game.timeLeft -= (1 / 60) * scale;
+    // The cart just rolled in: something falls off the grill once the cart
+    // reaches the middle of the street — mid-stage, where both fighters
+    // can reach it, not off at the edge where it started. Announce it so
+    // both players turn their heads at the same moment.
+    const cartWasActive = game.cart.active;
     game.cart.update(game.timeLeft, game.phase);
+    if (!game.cart.active && cartWasActive) game.cartDropDone = false;
+    if (game.cart.active && !game.cartDropDone && game.cart.x >= 480) {
+      game.cartDropDone = true;
+      const dropped = game.pickups.drop(game.cart.x);
+      if (dropped) {
+        const spec = PICKUP[dropped.kind];
+        fx.floatText(VIEW.w / 2, 300, `${spec.label} JATUH!`, spec.color);
+        game.cart.cheer = 150;
+      }
+    }
+    game.pickups.update(fx);
+    game.pickups.tryGrab(game.p1, fx, audio);
+    game.pickups.tryGrab(game.p2, fx, audio);
     if (game.timeLeft <= 0) {
       game.timeLeft = 0;
       const winner = game.p1.hp === game.p2.hp ? (Math.random() < 0.5 ? game.p1 : game.p2) : (game.p1.hp > game.p2.hp ? game.p1 : game.p2);
@@ -322,6 +360,26 @@ function tick(now) {
     game.p1.update(inp1, game.p2);
     game.p2.update(inp2, game.p1);
     game.p1.separateFrom(game.p2);
+    // A finished taunt banks +40 meter and the crowd answers; the fighter
+    // set the flag in update(), the loop pays it here (fighters own no fx).
+    for (const f of [game.p1, game.p2]) {
+      if (f.tauntReward) {
+        f.tauntReward = false;
+        f.gainMeter(LAPAR.tauntMeter);
+        fx.floatText(f.x, f.y - 170, 'HEH!', '#ffd166');
+        fx.floatText(f.x, f.y - 204, `+${LAPAR.tauntMeter} METER`, '#ffd166');
+        fx.dust(f.x, GROUND_Y - 20, 5);
+        game.cart.cheer = Math.max(game.cart.cheer, 60);
+        audio.taunt();
+      }
+      // Hunger arrives once per round with a low rumble — the sound of an
+      // empty stomach, and the warning that this fighter now hits harder.
+      if (f.hungry && !f.hungryNotified) {
+        f.hungryNotified = true;
+        audio.lapar();
+        fx.floatText(f.x, f.y - 170, 'LAPAR!', '#ff6b35');
+      }
+    }
     combat.maybeFireSpecial(game.p1, game.p2);
     combat.maybeFireSpecial(game.p2, game.p1);
     combat.resolvePair(game.p1, game.p2, inp2.block);

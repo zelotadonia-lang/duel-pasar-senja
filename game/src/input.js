@@ -53,9 +53,11 @@ export function readPlayer(side) {
     right: isHeld(c.right),
     jump: wasPressed(c.jump),
     block: isHeld(c.block),
+    blockTap: wasPressed(c.block),
     jab: wasPressed(c.jab),
     kick: wasPressed(c.kick),
     special: wasPressed(c.special),
+    throw: wasPressed(c.throw),
   };
 }
 

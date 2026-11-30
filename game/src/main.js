@@ -9,6 +9,7 @@ import { Combat } from './combat.js';
 import { Effects } from './effects.js';
 import { SoundBoard } from './audio.js';
 import { Renderer } from './render.js';
+import { SateCart } from './cart.js';
 import { initInput, readPlayer, endFrame, globalKey, mouseClicked, mousePos, idleMs } from './input.js';
 import { poseScene } from './shots.js';
 
@@ -35,6 +36,8 @@ const game = {
   difficulty: 'serius',  // 'santai' | 'serius', picked on the title screen
   selP1: 0, selP2: 1,    // character-select cursor per player (FIGHTER_ORDER)
   selP1Done: false, selP2Done: false,
+  cart: new SateCart(),  // the gerobak sate that rolls past twice a round
+  koAtCart: false,       // this round's KO happened while the cart passed
 };
 
 // Read-only handle for play-testing and the hosted top-10 page's console:
@@ -64,6 +67,8 @@ function startRound() {
   game.p2.slippery = rain;
   combat.reset();
   fx.reset();
+  game.cart.reset();
+  game.koAtCart = false;
   game.timeLeft = ROUND_TIME;
   game.phase = 'intro';
   game.phaseFrame = 0;
@@ -91,6 +96,14 @@ function endRound(winner, reason) {
   const loser = winner === game.p1 ? game.p2 : game.p1;
   loser.state = 'ko';
   loser.stateFrame = 0;
+  // A KO while the sate cart rolls past is the round's best moment: coins
+  // burst over the loser and the screen names it.
+  game.koAtCart = game.cart.active;
+  if (game.koAtCart) {
+    game.cart.cheer = 150;
+    fx.coinBurst(loser.x, GROUND_Y - 60, 16);
+    fx.floatText(VIEW.w / 2, 430, 'KO DI DEPAN GEROBAK!', '#ffd166');
+  }
   game.roundText = reason === 'time'
     ? `${winner.def.name} MENANG RONDE ${game.round}`
     : `${winner.def.name} MENANG RONDE ${game.round}`;
@@ -111,11 +124,13 @@ function endRound(winner, reason) {
 // ---- CPU: reads the fight like a player — footsies at its own kick range,
 // punishes a whiffed attack in recovery, blocks an incoming projectile,
 // spends a full meter on a special and a full super bar when the foe is
-// nearly done. Difficulty sets how fast it reacts and how often it commits.
+// nearly done. Rev3: it also throws a turtling foe, parries a telegraphed
+// strike now and then, techs a throw it sees coming, and jumps in with an
+// air kick. Difficulty sets how fast it reacts and how often it commits.
 function cpuInput(me, foe) {
-  const inp = { left: false, right: false, jump: false, block: false, jab: false, kick: false, special: false };
+  const inp = { left: false, right: false, jump: false, block: false, blockTap: false, jab: false, kick: false, special: false, throw: false };
   const d = DIFFICULTY[game.difficulty];
-  if (me.state === 'hit' || me.state === 'blockstun' || me.state === 'ko') return inp;
+  if (me.state === 'hit' || me.state === 'blockstun' || me.state === 'ko' || me.state === 'stagger' || me.state === 'thrown') return inp;
   const dx = foe.x - me.x;
   const dist = Math.abs(dx);
   const dir = dx > 0 ? 1 : -1;
@@ -123,15 +138,26 @@ function cpuInput(me, foe) {
   const away = dir > 0 ? 'left' : 'right';
   const pref = me.moveData('kick').range + 30; // its own footsies range
 
+  // The foe is winding up a throw: tech it by pressing throw in the same beat.
+  if (foe.state === 'throw' && dist < 110 && Math.random() < 0.35) {
+    inp.throw = true; return inp;
+  }
+  // Airborne over the foe: bring the boot down.
+  if (!me.onGround && dist < 100 && foe.onGround) {
+    inp.kick = true; return inp;
+  }
   // A projectile is already on its way: block it, or hop over it.
   const projComing = combat.projectiles.some((p) => p.owner === foe.side && Math.sign(p.vx) === dir);
   if (projComing && me.onGround) {
     if (Math.random() < d.blockChance) { inp.block = true; return inp; }
     if (Math.random() < 0.3) { inp.jump = true; inp[toward] = true; return inp; }
   }
-  // The foe is winding up close: hold block.
+  // The foe is winding up close: hold block — and sometimes time it as a
+  // parry, tapping block fresh right before the strike lands.
   if (['jab', 'kick'].includes(foe.state) && dist < 150 && Math.random() < d.blockChance * 0.7) {
-    inp.block = true; return inp;
+    inp.block = true;
+    if (Math.random() < 0.18) inp.blockTap = true;
+    return inp;
   }
 
   // One decision per reaction window; between decisions it only walks.
@@ -142,6 +168,10 @@ function cpuInput(me, foe) {
   }
   me.cpuCd = d.reactFrames + Math.floor(Math.random() * 10);
 
+  // The foe is turtling up close: throw them — a throw beats a block.
+  if (foe.state === 'block' && dist < 80 && Math.random() < d.punishChance * 0.6) {
+    inp.throw = true; return inp;
+  }
   // Whiff punish: the foe missed and is stuck in recovery — step in and hit.
   if (foe.inRecovery() && dist < me.moveData('kick').range + 24 && Math.random() < d.punishChance) {
     if (dist > me.moveData('jab').range) { inp.kick = true; } else { inp.jab = true; }
@@ -176,7 +206,7 @@ function cpuInput(me, foe) {
 
 function humanOrCpu(side, fighter, foe, now) {
   const inp = readPlayer(side);
-  const touched = inp.left || inp.right || inp.jump || inp.block || inp.jab || inp.kick || inp.special;
+  const touched = inp.left || inp.right || inp.jump || inp.block || inp.jab || inp.kick || inp.special || inp.throw;
   if (touched) {
     fighter.cpu = false;
     fighter.lastInputAt = now;
@@ -278,6 +308,7 @@ function tick(now) {
 
     // Clock.
     game.timeLeft -= (1 / 60) * scale;
+    game.cart.update(game.timeLeft, game.phase);
     if (game.timeLeft <= 0) {
       game.timeLeft = 0;
       const winner = game.p1.hp === game.p2.hp ? (Math.random() < 0.5 ? game.p1 : game.p2) : (game.p1.hp > game.p2.hp ? game.p1 : game.p2);

@@ -11,6 +11,8 @@
 // and a louder flash, so reading the opponent pays.
 
 import { METER, PROJECTILE, SUPER_PROJECTILE } from './config.js';
+import { tryParry } from './parry.js';
+import { tryThrow } from './throws.js';
 
 export function boxesOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -57,6 +59,17 @@ export class Combat {
 
   // Called with (attacker, defender) for both pairings each frame.
   resolvePair(att, def, defBlocking) {
+    // The throw: no hitbox, resolved by hand in its active frames. It
+    // beats a block outright, so a turtling defender must tech or move.
+    if (att.move === 'throw' && !att.moveHitDone && def.state !== 'ko') {
+      const tm = att.moveData('throw');
+      if (att.stateFrame >= tm.startup && att.stateFrame < tm.startup + tm.active) {
+        if (Math.abs(att.x - def.x) < tm.range + 20 && Math.abs(att.y - def.y) < 80) {
+          att.moveHitDone = true;
+          tryThrow(att, def, this.fx, this.audio);
+        }
+      }
+    }
     const box = att.attackBox();
     if (box && !att.moveHitDone && def.state !== 'ko') {
       if (boxesOverlap(box, def.hurtbox())) {
@@ -83,6 +96,9 @@ export class Combat {
     const cx = box.x + box.w / 2;
     const cy = box.y + box.h / 2;
     if (blocked) {
+      // A block tapped in the 6 frames before impact is a parry: no chip,
+      // the attacker staggers, the defender banks meter (parry.js).
+      if (tryParry(att, def, this.fx, this.audio, { x: cx, y: cy })) return;
       def.takeHit(dmg, kb, stun, true, { chip });
       this.fx.blockSpark(cx, cy);
       this.fx.hitstop(2);

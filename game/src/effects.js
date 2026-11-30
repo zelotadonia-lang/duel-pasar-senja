@@ -65,6 +65,37 @@ export class Effects {
     }
   }
 
+  // A parry: a gold ring that blooms at the contact point, then gold sparks.
+  parrySpark(x, y) {
+    for (let i = 0; i < 14; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const sp = 2 + this.rng() * 6;
+      this.particles.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1,
+        life: 16 + this.rng() * 8, max: 24,
+        size: 2 + this.rng() * 4,
+        color: this.rng() < 0.6 ? '#ffd166' : '#fff3d6',
+        kind: 'spark',
+      });
+    }
+    this.particles.push({ x, y, vx: 0, vy: 0, life: 6, max: 6, size: 34, color: '#ffd166', kind: 'flash' });
+  }
+
+  // Coins for a KO in front of the sate cart: gold discs that pop up and
+  // rain back down over the loser.
+  coinBurst(x, y, n = 12) {
+    for (let i = 0; i < n; i++) {
+      this.particles.push({
+        x: x + (this.rng() - 0.5) * 60, y,
+        vx: (this.rng() - 0.5) * 6, vy: -4 - this.rng() * 5,
+        life: 40 + this.rng() * 20, max: 60,
+        size: 5 + this.rng() * 3,
+        color: '#ffd166',
+        kind: 'coin',
+      });
+    }
+  }
+
   sweat(x, y) {
     for (let i = 0; i < 5; i++) {
       this.particles.push({

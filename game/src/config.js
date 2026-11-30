@@ -52,6 +52,10 @@ export const MOVES = {
   kick:    { startup: 9,  active: 4, recovery: 17, dmg: 9,  range: 88, height: 52, kb: 7, hitstun: 15, blockstun: 10, chip: 1 },
   special: { startup: 14, active: 1, recovery: 24, dmg: 12, range: 0,  height: 0,  kb: 9, hitstun: 18, blockstun: 12, chip: 0 },
   super:   { startup: 18, active: 1, recovery: 30, dmg: 24, range: 0,  height: 0,  kb: 12, hitstun: 22, blockstun: 14, chip: 3 },
+  // Rev3: the throw beats a block outright (unblockable, techable); the
+  // air kick is a jump-in that can cross up. Both are named on the title.
+  throw:   { startup: 5,  active: 3, recovery: 16, dmg: 8,  range: 74, height: 60, kb: 10, hitstun: 20, blockstun: 0, chip: 0 },
+  airkick: { startup: 3,  active: 6, recovery: 0,  dmg: 8,  range: 70, height: 55, kb: 8, hitstun: 14, blockstun: 9,  chip: 1 },
 };
 
 // A fighter's own numbers win over the base table where it says so.
@@ -83,10 +87,12 @@ export const DIFFICULTY = {
   serius: { label: 'SERIUS', reactFrames: 12, blockChance: 0.7, punishChance: 0.85, specialChance: 0.55, jumpChance: 0.2 },
 };
 
-// Two players, one keyboard. P1 left hand (WASD + FGH), P2 right hand (arrows + KL;).
+// Two players, one keyboard. P1 left hand (WASD + FGH + T), P2 right hand
+// (arrows + KL; + O). T / O throw up close; tapping block right before a
+// hit lands parries it.
 export const CONTROLS = {
-  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', jab: 'KeyF', kick: 'KeyG', special: 'KeyH' },
-  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', jab: 'KeyK', kick: 'KeyL', special: 'Semicolon' },
+  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', jab: 'KeyF', kick: 'KeyG', special: 'KeyH', throw: 'KeyT' },
+  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', jab: 'KeyK', kick: 'KeyL', special: 'Semicolon', throw: 'KeyO' },
 };
 
 // stats are 1–5 bars on the character-select card: speed / reach / power.

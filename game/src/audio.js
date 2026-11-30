@@ -93,6 +93,36 @@ export class SoundBoard {
     o.start(t); o.stop(t + 0.32);
   }
 
+  // The parry sting: three bright pings climbing a major triad, quick and
+  // unmistakable — the sound of a read paying off.
+  parry() {
+    if (!this.ensure() || this.muted) return;
+    const t = this.ctx.currentTime;
+    for (const [freq, when] of [[1046, 0], [1318, 0.05], [1760, 0.1]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'square'; o.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.12, t + when);
+      g.gain.exponentialRampToValueAtTime(0.001, t + when + 0.12);
+      o.connect(g); g.connect(this.master);
+      o.start(t + when); o.stop(t + when + 0.14);
+    }
+  }
+
+  // The throw slam: a low thud as the victim hits the pavement.
+  throwSlam() {
+    if (!this.ensure() || this.muted) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(130, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.7, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.22);
+  }
   // Counter-hit sting: two bright pings, a fifth apart.
   counter() {
     if (!this.ensure() || this.muted) return;

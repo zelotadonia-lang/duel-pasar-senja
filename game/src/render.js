@@ -87,15 +87,20 @@ export class Renderer {
     this.drawStall(ctx, 30, 'SATE', '#c0392b', true, game);
     this.drawStall(ctx, 1040, 'BAKSO', '#1d3557', false, game);
 
+    // The sate cart rolls across the back of the stage twice a round.
+    if (game.cart && game.cart.active && game.phase !== 'title') this.drawCart(ctx, game.cart);
+
     // String lights, two sagging runs with warm bulbs.
     this.drawLights(ctx, 60, 96, 1220, 150, 15);
     this.drawLights(ctx, 90, 176, 1190, 216, 13);
 
-    // Crowd silhouettes along the bottom edge, bobbing gently.
+    // Crowd silhouettes along the bottom edge, bobbing gently — higher and
+    // faster while the sate cart rolls past and the crowd cheers.
+    const cheer = game.cart && game.cart.cheer > 0;
     ctx.fillStyle = PALETTE.crowd;
     for (let i = 0; i < 9; i++) {
       const x = 60 + i * 140 + (i % 2) * 40;
-      const bob = Math.sin(this.time * 1.2 + i * 1.7) * 2;
+      const bob = Math.sin(this.time * (cheer ? 3.4 : 1.2) + i * 1.7) * (cheer ? 6 : 2);
       ctx.beginPath(); ctx.arc(x, 668 + bob, 17, 0, Math.PI * 2); ctx.fill();
       ctx.fillRect(x - 24, 682 + bob, 48, 40);
     }
@@ -180,6 +185,56 @@ export class Renderer {
     }
   }
 
+  // The gerobak sate: wooden cart, striped awning, grill smoke, a vendor
+  // pushing from behind, one warm lamp swinging over the sign.
+  drawCart(ctx, cart) {
+    const x = cart.x, top = 536;
+    ctx.save();
+    // Vendor pushing from behind (left side, cart rolls left to right).
+    ctx.fillStyle = '#2c1a10';
+    ctx.fillRect(x - 118, top + 18, 16, 52);
+    ctx.beginPath(); ctx.arc(x - 110, top + 8, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e4572e';
+    ctx.fillRect(x - 122, top - 2, 24, 6);
+    ctx.fillStyle = '#8a5a2b';
+    ctx.fillRect(x - 106, top + 30, 26, 8);
+    // Body.
+    ctx.fillStyle = PALETTE.stallWood;
+    ctx.fillRect(x - 96, top + 22, 192, 52);
+    ctx.fillStyle = '#3a2418';
+    ctx.fillRect(x - 96, top + 22, 192, 8);
+    // Grill: skewers + smoke curling up.
+    ctx.strokeStyle = '#d9a066'; ctx.lineWidth = 3;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath(); ctx.moveTo(x - 70 + i * 28, top + 22); ctx.lineTo(x - 58 + i * 28, top + 8); ctx.stroke();
+    }
+    ctx.fillStyle = '#e4572e';
+    for (let i = 0; i < 5; i++) ctx.fillRect(x - 64 + i * 28, top + 4, 8, 8);
+    ctx.fillStyle = 'rgba(220,220,220,0.35)';
+    for (let i = 0; i < 3; i++) {
+      const sy = top - 6 - ((this.time * 22 + i * 40) % 56);
+      ctx.beginPath(); ctx.arc(x - 50 + i * 46, sy, 7, 0, Math.PI * 2); ctx.fill();
+    }
+    // Striped awning + SATE sign.
+    for (let i = 0; i < 7; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#c0392b' : '#f6e8c8';
+      ctx.fillRect(x - 96 + i * 28, top - 22, 28, 44);
+    }
+    ctx.fillStyle = '#171224';
+    rr(ctx, x - 40, top - 16, 80, 24, 5); ctx.fill();
+    ctx.fillStyle = PALETTE.cream;
+    ctx.font = 'bold 16px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SATE', x, top + 2);
+    // Wheels + lamp.
+    ctx.fillStyle = '#171224';
+    ctx.beginPath(); ctx.arc(x - 62, top + 82, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 62, top + 82, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = PALETTE.lantern;
+    ctx.beginPath(); ctx.arc(x + 88, top - 8, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
   drawLights(ctx, x0, y0, x1, y1, count) {
     ctx.strokeStyle = 'rgba(20,12,32,0.9)';
     ctx.lineWidth = 2;
@@ -238,7 +293,30 @@ export class Renderer {
     ctx.translate(recoil, bob);
     if (f.state === 'hit') ctx.rotate(-0.08);
     if (f.state === 'kick') ctx.rotate(-0.12);
+    if (f.state === 'stagger') ctx.rotate(-0.05);
+    if (f.state === 'thrown') ctx.rotate(-0.45);
+    if (f.state === 'airkick') ctx.rotate(0.1);
     this.fighterBody(ctx, { skin, shirt, dark, apron, pose: f.state, frame: f.stateFrame, walk: f.walkCycle, def: d });
+    // A live parry window reads as a gold ring around the fighter.
+    if (f.parryFrames > 0) {
+      ctx.strokeStyle = 'rgba(255,209,102,0.95)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, -60, 54, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.font = 'bold 13px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('PARRY', 0, -124);
+    }
+    // Dazed stars circling a parried fighter.
+    if (f.state === 'stagger') {
+      for (let i = 0; i < 3; i++) {
+        const a = this.time * 3 + (i * Math.PI * 2) / 3;
+        ctx.fillStyle = PALETTE.spark;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 24, -112 + Math.sin(a) * 7, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
@@ -317,6 +395,17 @@ export class Renderer {
       // Foot.
       ctx.fillStyle = '#171224';
       ctx.fillRect(66, hipY - 4, 14, 10);
+    } else if (pose === 'airkick') {
+      // Jump kick: the boot drives down-forward, body tucked behind it.
+      ctx.save();
+      ctx.translate(8, hipY + 4);
+      ctx.rotate(0.85);
+      ctx.fillRect(-6, 0, 12, 56);
+      ctx.restore();
+      ctx.fillStyle = '#171224';
+      ctx.fillRect(38, hipY + 38, 14, 10);
+      ctx.fillStyle = dark;
+      ctx.fillRect(-16, hipY + 16, 12, 28); // tucked back leg
     } else {
       const frontSwing = pose === 'walk' ? legSwing : 0;
       ctx.save();
@@ -333,6 +422,20 @@ export class Renderer {
       ctx.fillRect(6, armY - 4, 46, 10);
       ctx.fillStyle = '#171224';
       ctx.fillRect(50, armY - 5, 10, 12);
+    } else if (pose === 'throw') {
+      // Both hands reaching for the grab.
+      ctx.fillRect(6, armY - 4, 52, 10);
+      ctx.fillRect(6, armY + 12, 48, 10);
+      ctx.fillStyle = '#171224';
+      ctx.fillRect(56, armY - 5, 10, 12);
+      ctx.fillRect(52, armY + 11, 10, 12);
+    } else if (pose === 'airkick') {
+      // Arms swept back for balance while the boot goes down.
+      ctx.save();
+      ctx.translate(0, armY);
+      ctx.rotate(0.9);
+      ctx.fillRect(-5, 0, 10, 30);
+      ctx.restore();
     } else if (pose === 'kick') {
       ctx.save();
       ctx.translate(0, armY);
@@ -437,6 +540,13 @@ export class Renderer {
       if (p.kind === 'flash') {
         ctx.fillStyle = p.color;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a, 0, Math.PI * 2); ctx.fill();
+      } else if (p.kind === 'coin') {
+        // A gold coin, rimmed darker, spinning as it falls.
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#8a5a00';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size - 1.5, 0, Math.PI * 2); ctx.stroke();
       } else if (p.kind === 'dust') {
         ctx.fillStyle = p.color;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
@@ -507,7 +617,7 @@ export class Renderer {
       ctx.font = '13px Arial, sans-serif';
       ctx.fillStyle = 'rgba(255,243,214,0.55)';
       ctx.textAlign = 'center';
-      ctx.fillText('P1: A/D gerak · W lompat · S tahan · F jab · G tendang · H jurus/super      P2: ←/→ · ↑ · ↓ · K · L · ;      R ulang · M suara', VIEW.w / 2, VIEW.h - 14);
+      ctx.fillText('P1: A/D gerak · W lompat · S tahan (tepat = PARRY) · F jab · G tendang · T lempar · H jurus/super      P2: ←/→ · ↑ · ↓ · K · L · O lempar · ; jurus      R ulang · M suara', VIEW.w / 2, VIEW.h - 14);
     }
   }
 
@@ -605,6 +715,7 @@ export class Renderer {
       this.bannerSub(ctx, `${game.p1.roundsWon} — ${game.p2.roundsWon} · Tekan R untuk main lagi`);
     } else if (game.phase === 'ko') {
       this.banner(ctx, 'K.O.!', 110, '#ff6b6b');
+      if (game.koAtCart) this.bannerSub(ctx, 'KO DI DEPAN GEROBAK!');
     }
   }
 
@@ -705,7 +816,7 @@ export class Renderer {
     ctx.fillText('Sate vs Bakso vs Es Teh — Pasar Senja, 21.00', VIEW.w / 2, 212);
     ctx.font = '20px Arial, sans-serif';
     ctx.fillStyle = PALETTE.cream;
-    ctx.fillText('KOMBO x3 · COUNTER-HIT · JURUS LV1 · SUPER LV2 — Best of 3, 60 detik', VIEW.w / 2, 252);
+    ctx.fillText('LOMPAT · LEMPAR · PARRY · KOMBO x3 · COUNTER-HIT · JURUS LV1 · SUPER LV2 — Best of 3, 60 detik', VIEW.w / 2, 252);
     ctx.font = 'bold 19px Arial, sans-serif';
     ctx.fillStyle = game.difficulty === 'serius' ? '#ff9f7a' : PALETTE.meter;
     ctx.fillText(`CPU: [1] SANTAI   [2] SERIUS — sekarang: ${game.difficulty.toUpperCase()}`, VIEW.w / 2, 284);
@@ -718,10 +829,10 @@ export class Renderer {
     ctx.fillText('PEMAIN 2 — PILIH PETARUNG', 880, 320);
     ctx.font = '16px Arial, sans-serif';
     ctx.fillStyle = PALETTE.cream;
-    const p1lines = ['A / D — gerak · pilih', 'W — lompat', 'S — tahan', 'F — jab · konfirmasi', 'G — tendang', 'H — jurus / super'];
-    const p2lines = ['← / → — gerak · pilih', '↑ — lompat', '↓ — tahan', 'K — jab · konfirmasi', 'L — tendang', '; — jurus / super'];
-    p1lines.forEach((s, i) => ctx.fillText(s, 400, 352 + i * 26));
-    p2lines.forEach((s, i) => ctx.fillText(s, 880, 352 + i * 26));
+    const p1lines = ['A / D — gerak · pilih', 'W — lompat · G di udara = tendangan', 'S — tahan · tepat sebelum pukulan = PARRY', 'F — jab · konfirmasi', 'G — tendang', 'T — lempar (kalahkan blok)', 'H — jurus / super'];
+    const p2lines = ['← / → — gerak · pilih', '↑ — lompat · L di udara = tendangan', '↓ — tahan · tepat sebelum pukulan = PARRY', 'K — jab · konfirmasi', 'L — tendang', 'O — lempar (kalahkan blok)', '; — jurus / super'];
+    p1lines.forEach((s, i) => ctx.fillText(s, 400, 348 + i * 24));
+    p2lines.forEach((s, i) => ctx.fillText(s, 880, 348 + i * 24));
 
     // Start button, pulsing gently.
     const pulse = 1 + 0.03 * Math.sin(this.time * 3);

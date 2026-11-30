@@ -12,13 +12,16 @@ function basePose(game) {
   game.combat.reset();
   game.fx.reset();
   game.fx.seed(1);
+  game.cart.reset();
+  game.koAtCart = false;
 }
 
 export function poseScene(game, name, seed) {
   game.fx.seed(seed || 1);
 
   if (name === 'title') {
-    // Title screen with both fighters posed on the stage.
+    // Title screen with both fighters posed on the stage, naming the new
+    // systems: jump, throw, parry, combo, counter-hit, two-stage super.
     basePose(game);
     game.p1.x = 470; game.p2.x = 810;
     game.phase = 'title';
@@ -27,10 +30,11 @@ export function poseScene(game, name, seed) {
   }
 
   if (name === 'cover') {
-    // Mid-fight, round 2: Mas Es Teh's kick extended into Mbak Bakso, a
-    // counter-hit mid-chain — combo counter, COUNTER! flash and sparks.
+    // The parry, round 2: Bang Sate taps block at the last instant, a gold
+    // ring around him, Mbak Bakso dazed mid-swing — PARRY! in gold over a
+    // live KOMBO x3 chain, meter past LV1.
     basePose(game);
-    game.p1.def = FIGHTERS.esteh;
+    game.p1.def = FIGHTERS.sate;
     game.phase = 'fight';
     game.round = 2;
     game.timeLeft = 47;
@@ -39,45 +43,42 @@ export function poseScene(game, name, seed) {
     game.p1.roundsWon = 1; game.p2.roundsWon = 0;
     game.p1.meter = 158; game.p2.meter = 100;
     game.p1.combo = 3; game.p1.comboTimer = 30;
-    game.p1.x = 560; game.p2.x = 660;
+    game.p1.x = 520; game.p2.x = 660;
     game.p1.y = GROUND_Y; game.p2.y = GROUND_Y;
-    game.p1.state = 'kick'; game.p1.move = 'kick'; game.p1.stateFrame = 11;
-    game.p2.state = 'hit'; game.p2.stateFrame = 4;
-    game.fx.hitSpark(648, GROUND_Y - 62, true);
-    game.fx.floatText(648, GROUND_Y - 110, '-7', '#ffe66d');
-    game.fx.floatText(648, GROUND_Y - 138, 'COUNTER!', '#ff5d8f');
-    game.fx.floatText(560, GROUND_Y - 150, 'KOMBO x3', '#ffd166');
-    game.fx.dust(560, GROUND_Y, 5);
+    game.p1.state = 'block'; game.p1.stateFrame = 6;
+    game.p1.parryFrames = 6;
+    game.p2.state = 'stagger'; game.p2.stateFrame = 8;
+    game.fx.dust(610, GROUND_Y - 60, 6);
+    game.fx.floatText(620, GROUND_Y - 170, 'PARRY!', '#ffd166');
+    game.fx.floatText(500, GROUND_Y - 200, '+50 METER', '#ffd166');
+    game.fx.dust(520, GROUND_Y, 5);
     return;
   }
 
   if (name === 'special') {
-    // Mbak Bakso's LV2 super mid-flight: the giant meatball, Bang Sate
-    // blocking, blue block sparks, SUPER! banner.
+    // The throw, round 1: Mas Es Teh has both hands on Mbak Bakso and lifts
+    // her clean off the pavement — LEMPAR! over the slam, dust at her feet.
     basePose(game);
+    game.p1.def = FIGHTERS.esteh;
     game.phase = 'fight';
     game.round = 1;
     game.timeLeft = 38;
     game.p1.hp = 71; game.p1.ghostHp = 78;
     game.p2.hp = 84; game.p2.ghostHp = 84;
-    game.p1.meter = 22; game.p2.meter = 0;
-    game.p1.x = 520; game.p2.x = 780;
-    game.p1.y = GROUND_Y; game.p2.y = GROUND_Y;
-    game.p1.state = 'block'; game.p1.stateFrame = 6;
-    game.p2.state = 'super'; game.p2.move = 'super'; game.p2.stateFrame = 20;
-    game.combat.projectiles.push({
-      owner: 'p2', x: 640, y: GROUND_Y - 84, vx: -6.5, w: 54, h: 54,
-      dmg: 26, kb: 14, hitstun: 24, color: '#ff5d8f', kind: 'super-bakso', spin: 1.2,
-      isSuper: true, chip: 3,
-    });
-    game.fx.blockSpark(560, GROUND_Y - 70);
-    game.fx.floatText(600, GROUND_Y - 130, 'BAKSO RAKSASA!', '#ff5d8f');
+    game.p1.meter = 22; game.p2.meter = 46;
+    game.p1.x = 560; game.p2.x = 640;
+    game.p1.y = GROUND_Y; game.p2.y = GROUND_Y - 70;
+    game.p1.state = 'throw'; game.p1.move = 'throw'; game.p1.stateFrame = 6;
+    game.p2.state = 'thrown'; game.p2.stateFrame = 4;
+    game.fx.dust(640, GROUND_Y, 8);
+    game.fx.floatText(600, GROUND_Y - 150, 'LEMPAR!', '#ff9f7a');
     return;
   }
 
   if (name === 'ko') {
-    // The round's end, round 3 in the rain: Mbak Bakso down, K.O. banner,
-    // Bang Sate's win pose, rain streaks over the stage.
+    // The round's end, round 3 in the rain, the sate cart rolling past as
+    // the KO lands: Mbak Bakso down, Bang Sate's win pose, coins bursting
+    // over the loser, KO DI DEPAN GEROBAK! under the K.O. banner.
     basePose(game);
     game.phase = 'ko';
     game.round = 3;
@@ -90,7 +91,11 @@ export function poseScene(game, name, seed) {
     game.p1.y = GROUND_Y; game.p2.y = GROUND_Y;
     game.p1.state = 'win'; game.p1.stateFrame = 20;
     game.p2.state = 'ko'; game.p2.stateFrame = 30;
-    game.fx.hitSpark(690, GROUND_Y - 40, true);
+    game.cart.active = true;
+    game.cart.x = 980;
+    game.cart.cheer = 150;
+    game.koAtCart = true;
+    game.fx.coinBurst(700, GROUND_Y - 60, 14);
     game.fx.dust(700, GROUND_Y, 8);
     return;
   }
